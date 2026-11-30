@@ -30,9 +30,9 @@ import com.richardluo.globalIconPack.BuildConfig
 import com.richardluo.globalIconPack.MyApplication.Companion.context
 import com.richardluo.globalIconPack.utils.Logger.TAG
 import com.topjohnwu.superuser.Shell
-import java.io.File
 import kotlin.properties.ReadOnlyProperty
 import kotlin.reflect.KProperty
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -133,23 +133,27 @@ suspend inline fun <K : Any, V : Any> LruCache<K, V>.getOrPut(
   taskMap: MutableMap<K, Deferred<V>>,
   defaultValue: () -> Deferred<V>,
 ): V {
-  val value =
-    synchronized(this) {
-        val value = get(key)
-        if (value != null) return value
-
-        taskMap.getOrPut(key) { defaultValue() }
+  val task = synchronized(this) {
+    get(key)?.let { return it }
+    taskMap[key] ?: defaultValue().also { task ->
+      taskMap[key] = task
+      task.invokeOnCompletion { error ->
+        if (error != null) synchronized(this) {
+          if (taskMap[key] === task) taskMap.remove(key)
+        }
       }
-      .await()
-
-  synchronized(this) {
-    val oldValue = get(key)
-    if (oldValue == null) {
-      put(key, value)
-      taskMap.remove(key)
     }
   }
-  return value
+  try {
+    val value = task.await()
+    return synchronized(this) {
+      get(key) ?: value.also { if (taskMap[key] === task) put(key, it) }
+    }
+  } finally {
+    synchronized(this) {
+      if (taskMap[key] === task && task.isCompleted) taskMap.remove(key)
+    }
+  }
 }
 
 @Composable fun <T> StateFlow<T>.getState() = collectAsStateWithLifecycle()
@@ -184,6 +188,8 @@ suspend inline fun <R> runCatchingToast(
 ) =
   try {
       Result.success(block())
+    } catch (e: CancellationException) {
+      throw e
     } catch (e: Throwable) {
       Result.failure(e)
     }
@@ -331,7 +337,8 @@ fun <K, V> Map<K, V>.toMutableStateMap() = SnapshotStateMap<K, V>().also { it.pu
 fun parseXML(res: Resources, name: String, pack: String) = runCatching {
   res.getIdentifier(name, "xml", pack).takeIf { 0 != it }?.let { res.getXml(it) }
     ?: XmlPullParserFactory.newInstance().newPullParser().apply {
-      setInput(res.assets.open("$name.xml"), Xml.Encoding.UTF_8.toString())
+      val bytes = res.assets.open("$name.xml").use { it.readBytes() }
+      setInput(bytes.inputStream(), Xml.Encoding.UTF_8.toString())
     }
 }
   .getOrNull { Log.e(TAG, "", it) }
@@ -376,7 +383,4 @@ class ResettableLazy<T>(private val block: () -> T) : ReadOnlyProperty<Any?, T> 
 
 fun <T> resettableLazy(block: () -> T) = ResettableLazy(block)
 
-fun isAppGrantedRoot() =
-  System.getenv("PATH")?.split(File.pathSeparator)?.any { dir ->
-    dir.isNotEmpty() && File(dir, "su").canExecute()
-  } ?: false
+fun isAppGrantedRoot() = Shell.isAppGrantedRoot() == true

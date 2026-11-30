@@ -62,10 +62,14 @@ class PathDrawable(private val state: CState) : Drawable() {
   private var lastBounds: Rect = Rect()
 
   override fun draw(canvas: Canvas) {
-    if (lastBounds != bounds) {
-      val matrix = Matrix().apply { setScale(bounds.width() / 100f, bounds.height() / 100f) }
+    val currentBounds = copyBounds()
+    if (lastBounds != currentBounds) {
+      val matrix = Matrix().apply {
+        setScale(currentBounds.width() / 100f, currentBounds.height() / 100f)
+        postTranslate(currentBounds.left.toFloat(), currentBounds.top.toFloat())
+      }
       state.path.transform(matrix, pathScaled)
-      lastBounds = copyBounds()
+      lastBounds = currentBounds
     }
     canvas.drawPath(pathScaled, paint)
   }
@@ -110,10 +114,13 @@ class DrawablePainter(private val drawable: Drawable) : Painter() {
 
   override fun DrawScope.onDraw() {
     val canvas = drawContext.canvas.nativeCanvas
-    val oldBounds = drawable.bounds
+    val oldBounds = drawable.copyBounds()
     drawable.setBounds(0, 0, size.width.toInt(), size.height.toInt())
-    drawable.draw(canvas)
-    drawable.bounds = oldBounds
+    try {
+      drawable.draw(canvas)
+    } finally {
+      drawable.bounds = oldBounds
+    }
   }
 
   override fun applyAlpha(alpha: Float): Boolean {

@@ -75,13 +75,13 @@ object IconHelper {
     BitmapDrawable(
       res,
       run {
-        val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 300
-        val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 300
+        val width = safeIconBitmapSize(drawable.intrinsicWidth.takeIf { it > 0 } ?: 300)
+        val height = safeIconBitmapSize(drawable.intrinsicHeight.takeIf { it > 0 } ?: 300)
         val bounds = Rect(0, 0, width, height)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
         createBitmap(width, height).also {
           Canvas(it).drawIcon(paint, bounds, back, upon, mask) {
-            drawBitmap(drawable.toBitmap(), null, bounds, paint)
+            drawBitmap(drawable.toBitmap(width, height), null, bounds, paint)
           }
         }
       },
@@ -153,7 +153,7 @@ object IconHelper {
           CustomDrawable(scale(baseIcon, iconScale), it, upon, mask)
         }
     else {
-      val iconScale = iconScale * nonAdaptiveScale
+      val iconScale = safeIconScale(iconScale) * safeIconScale(nonAdaptiveScale)
       fun makeIcon(back: Drawable?) =
         scale(baseIcon, iconScale).let {
           if (baseIcon is BitmapDrawable) {
@@ -182,7 +182,7 @@ object IconHelper {
     drawable as? AdaptiveIconDrawable
       ?: UnClipAdaptiveIconDrawable(
         background,
-        scale(drawable, ADAPTIVE_ICON_VIEWPORT_SCALE * iconScale),
+        scale(drawable, ADAPTIVE_ICON_VIEWPORT_SCALE * safeIconScale(iconScale)),
       )
 
   fun Canvas.drawIcon(
@@ -193,33 +193,33 @@ object IconHelper {
     mask: Drawable?,
     drawBaseIcon: Canvas.() -> Unit,
   ) {
-    if (bounds.width() < 0) return
-    if (bounds.height() < 0) return
+    if (bounds.isEmpty) return
+    val width = safeIconBitmapSize(bounds.width())
+    val height = safeIconBitmapSize(bounds.height())
+    val saved = save()
+    val previousMode = paint.xfermode
+    try {
+      clipRect(bounds)
+      drawBaseIcon()
 
-    clipRect(bounds)
-    drawBaseIcon()
+      mask?.let {
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+        drawBitmap(it.toBitmap(width, height, Bitmap.Config.ALPHA_8), null, bounds, paint)
+      }
 
-    mask?.let {
-      paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
-      drawBitmap(
-        it.toBitmap(bounds.width(), bounds.height(), Bitmap.Config.ALPHA_8),
-        null,
-        bounds,
-        paint,
-      )
+      upon?.let {
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_OVER)
+        drawBitmap(it.toBitmap(width, height), null, bounds, paint)
+      }
+
+      back?.let {
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
+        drawBitmap(it.toBitmap(width, height), null, bounds, paint)
+      }
+    } finally {
+      paint.xfermode = previousMode
+      restoreToCount(saved)
     }
-
-    upon?.let {
-      paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_OVER)
-      drawBitmap(it.toBitmap(bounds.width(), bounds.height()), null, bounds, paint)
-    }
-
-    back?.let {
-      paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
-      drawBitmap(it.toBitmap(bounds.width(), bounds.height()), null, bounds, paint)
-    }
-
-    paint.xfermode = null
   }
 
   class ScaleDrawable(drawable: Drawable, private val state: CState) : DrawableWrapper(drawable) {
@@ -245,19 +245,21 @@ object IconHelper {
 
     override fun getIntrinsicWidth() =
       when (val w = super.intrinsicWidth) {
-        -1 -> -1
-        else -> (w / state.scale).toInt()
+        in 1..Int.MAX_VALUE -> safeIconBitmapSize((w / state.scale).toInt())
+        else -> w
       }
 
     override fun getIntrinsicHeight() =
       when (val h = super.intrinsicHeight) {
-        -1 -> -1
-        else -> (h / state.scale).toInt()
+        in 1..Int.MAX_VALUE -> safeIconBitmapSize((h / state.scale).toInt())
+        else -> h
       }
 
     override fun getConstantState(): ConstantState? = state.takeIf { it.canConstantState() }
 
-    class CState(private val cs: ConstantState?, val scale: Float) : ConstantState() {
+    class CState(private val cs: ConstantState?, scale: Float) : ConstantState() {
+      val scale = safeIconScale(scale)
+
       override fun newDrawable(): Drawable = ScaleDrawable(cs!!.newDrawable(), this)
 
       override fun getChangingConfigurations(): Int = cs!!.changingConfigurations
@@ -267,5 +269,5 @@ object IconHelper {
   }
 
   fun scale(drawable: Drawable, scale: Float = ADAPTIVE_ICON_VIEWPORT_SCALE) =
-    if (scale == 1f) drawable else ScaleDrawable(drawable, scale)
+    safeIconScale(scale).let { if (it == 1f) drawable else ScaleDrawable(drawable, it) }
 }

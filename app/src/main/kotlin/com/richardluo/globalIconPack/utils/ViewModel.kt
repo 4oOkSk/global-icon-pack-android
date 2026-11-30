@@ -27,8 +27,11 @@ class Loadable : ILoadable {
 
   override suspend fun <T> runLoading(block: suspend () -> T) {
     loading++
-    runCatching { block() }
-    loading--
+    try {
+      block()
+    } finally {
+      loading--
+    }
   }
 
   override fun <T> launchLoading(scope: CoroutineScope, block: suspend () -> T) {

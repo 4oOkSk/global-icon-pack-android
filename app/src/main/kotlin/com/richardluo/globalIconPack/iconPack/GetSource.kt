@@ -9,6 +9,7 @@ import com.richardluo.globalIconPack.MODE_SHARE
 import com.richardluo.globalIconPack.Pref
 import com.richardluo.globalIconPack.get
 import com.richardluo.globalIconPack.iconPack.model.IconPackConfig
+import com.richardluo.globalIconPack.iconPack.model.ResourceOwner
 import com.richardluo.globalIconPack.iconPack.source.BootNotCompleted
 import com.richardluo.globalIconPack.iconPack.source.EmptySource
 import com.richardluo.globalIconPack.iconPack.source.LocalSource
@@ -21,13 +22,27 @@ import com.richardluo.globalIconPack.utils.Logger.logE
 import com.richardluo.globalIconPack.utils.RetryingInitializer
 import com.richardluo.globalIconPack.utils.WorldPreference
 import com.richardluo.globalIconPack.utils.isInBinderCall
+import com.richardluo.globalIconPack.utils.preferences
 import io.github.libxposed.api.XposedInterface
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 
 private val source = RetryingInitializer<Source>(
   nowMillis = SystemClock::uptimeMillis,
   execute = { task -> thread(name = "GIP-InitSource") { task.run() } },
 )
+private val resourcesUpdatedListeners = CopyOnWriteArrayList<() -> Unit>()
+
+/** Registers for publication when the process has no source yet. */
+fun addOnSourceReadyListener(listener: () -> Unit): () -> Unit =
+  source.addOnReadyListener(listener)
+
+/** Registers for completion of configuration-driven resource refreshes. */
+fun addOnResourcesUpdatedListener(listener: () -> Unit): () -> Unit {
+  val registration = { listener() }
+  resourcesUpdatedListeners.add(registration)
+  return { resourcesUpdatedListeners.remove(registration) }
+}
 
 context(xposed: XposedInterface)
 fun getSC(): Source? {
@@ -47,7 +62,7 @@ fun getSC(): Source? {
 
 context(xposed: XposedInterface)
 private fun initSC(context: android.app.Application): Source? {
-  val pref = WorldPreference.get()
+  val pref = WorldPreference.get().preferences
   val pack = pref.get(Pref.ICON_PACK)
   val config = IconPackConfig(pref)
   val sc =
@@ -69,7 +84,16 @@ private fun initSC(context: android.app.Application): Source? {
   context.registerComponentCallbacks(
     object : ComponentCallbacks {
       override fun onConfigurationChanged(newConfig: Configuration) {
-        runCatching { sc.updateResources() }.onFailure { logE(it) }
+        val notifyListeners = {
+          resourcesUpdatedListeners.forEach { listener -> runCatching(listener).onFailure { logE(it) } }
+        }
+        runCatching {
+          if (sc is ResourceOwner) sc.refreshAfterConfiguration(notifyListeners)
+          else {
+            sc.updateResources()
+            notifyListeners()
+          }
+        }.onFailure { logE(it) }
       }
 
       @Deprecated("Deprecated in Java") override fun onLowMemory() {}

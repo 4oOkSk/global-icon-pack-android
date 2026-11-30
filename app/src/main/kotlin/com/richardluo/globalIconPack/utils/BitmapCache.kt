@@ -6,21 +6,23 @@ import android.graphics.Rect
 import androidx.core.graphics.createBitmap
 
 class BitmapCache {
-  private var bitmap: Bitmap? = null
+  private class CachedBitmap(val width: Int, val height: Int, val bitmap: Bitmap)
 
-  fun getBitmap(bounds: Rect, draw: Canvas.() -> Unit): Bitmap? =
-    if (bounds.isEmpty) null
-    else if (
-      bitmap == null ||
-        bitmap!!.getWidth() != bounds.width() ||
-        bitmap!!.getHeight() != bounds.height()
-    )
-      createBitmap(bounds.width(), bounds.height()).also {
-        bitmap = it
-        Canvas(it).apply {
-          translate(-bounds.left.toFloat(), -bounds.top.toFloat())
-          draw()
-        }
-      }
-    else bitmap!!
+  @Volatile private var cached: CachedBitmap? = null
+
+  fun getBitmap(bounds: Rect, draw: Canvas.() -> Unit): Bitmap? {
+    val width = bounds.width()
+    val height = bounds.height()
+    if (width <= 0 || height <= 0) return null
+    cached?.let { if (width == it.width && height == it.height) return it.bitmap }
+
+    val bitmap = createBitmap(safeIconBitmapSize(width), safeIconBitmapSize(height))
+    Canvas(bitmap).apply {
+      scale(bitmap.width.toFloat() / width, bitmap.height.toFloat() / height)
+      translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+      draw()
+    }
+    cached = CachedBitmap(width, height, bitmap)
+    return bitmap
+  }
 }

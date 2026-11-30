@@ -8,18 +8,16 @@ import android.graphics.drawable.Drawable
 import com.richardluo.globalIconPack.iconPack.model.CalendarIconEntry
 import com.richardluo.globalIconPack.iconPack.model.ClockIconEntry
 import com.richardluo.globalIconPack.iconPack.model.ClockMetadata
-import com.richardluo.globalIconPack.iconPack.model.FallbackOwner
 import com.richardluo.globalIconPack.iconPack.model.FallbackSettings
 import com.richardluo.globalIconPack.iconPack.model.IconEntry
 import com.richardluo.globalIconPack.iconPack.model.IconPackConfig
 import com.richardluo.globalIconPack.iconPack.model.NormalIconEntry
 import com.richardluo.globalIconPack.iconPack.model.ResourceOwner
 import com.richardluo.globalIconPack.iconPack.model.defaultIconPackConfig
-import com.richardluo.globalIconPack.utils.Logger.logD
 import com.richardluo.globalIconPack.utils.Logger.logE
-import com.richardluo.globalIconPack.utils.ThemeColorMonitor
 import com.richardluo.globalIconPack.utils.get
 import com.richardluo.globalIconPack.utils.parseXML
+import com.richardluo.globalIconPack.utils.safeIconScale
 import com.richardluo.globalIconPack.utils.unflattenFromString
 import io.github.libxposed.api.XposedInterface
 import org.xmlpull.v1.XmlPullParser
@@ -35,30 +33,22 @@ class LocalSource(
   private val indexMap = mutableMapOf<ComponentName, Int>()
   private val iconEntryList: List<IconEntry>
 
-  private val fallbackOwner: FallbackOwner
-
-  private val themeColorMonitor = ThemeColorMonitor(context)
-
   init {
     context(xposed) {
       val info = loadIconPack(res, pack)
-      fallbackOwner = FallbackOwner(config, FallbackSettings(info)) { getIcon(it) }
-      var i = 0
-      iconEntryList =
-        info.iconEntryMap.map { (cn, entry) ->
-          indexMap[cn] = i++
-          entry
-        }
+      configureFallback(config, FallbackSettings(info))
+      iconEntryList = info.iconEntryMap.entries.mapIndexed { index, (cn, entry) ->
+        indexMap[cn] = index
+        entry
+      }
     }
   }
 
   override fun updateResources() {
-    themeColorMonitor.update {
-      res = context.packageManager.getResourcesForApplication(pack)
-      fallbackOwner.rebuild()
-      logD("resource updated")
-    }
+    refreshAfterConfiguration {}
   }
+
+  override fun getResourceGeneration() = resourceGeneration()
 
   override fun getId(cn: ComponentName) =
     indexMap[cn] ?: if (iconPackAsFallback) indexMap[getComponentName(cn.packageName)] else null
@@ -68,28 +58,27 @@ class LocalSource(
   override fun getIconEntry(id: Int): IconEntry? = iconEntryList.getOrNull(id)
 
   context(xposed: XposedInterface)
-  override fun getIconNotAdaptive(entry: IconEntry, iconDpi: Int) = entry.getIcon {
-    getIcon(it, iconDpi)
+  override fun getIconNotAdaptive(entry: IconEntry, iconDpi: Int): Drawable? {
+    refreshResourcesIfChanged()
+    return getIconForEntry(entry, iconDpi)
   }
 
   context(xposed: XposedInterface)
   override fun getIcon(name: String, iconDpi: Int): Drawable? {
-    updateResources()
-    return getIconById(getDrawableId(name), iconDpi)
+    refreshResourcesIfChanged()
+    return getIconByName(name, iconDpi)
   }
-
-  private fun getDrawableId(name: String) = getIdByName(name)
 
   context(xposed: XposedInterface)
   override fun genIconFrom(baseIcon: Drawable): Drawable {
-    updateResources()
-    return genIconFrom(res, baseIcon, fallbackOwner.iconFallback)
+    refreshResourcesIfChanged()
+    return withFallback { res, fallback -> genIconFrom(res, baseIcon, fallback) }
   }
 
   context(xposed: XposedInterface)
   override fun maskIconFrom(baseIcon: Drawable): Drawable {
-    updateResources()
-    return maskIconFrom(res, baseIcon, fallbackOwner.iconFallback?.iconMasks)
+    refreshResourcesIfChanged()
+    return withFallback { res, fallback -> maskIconFrom(res, baseIcon, fallback?.iconMasks) }
   }
 }
 
@@ -143,7 +132,7 @@ fun loadIconPack(resources: Resources, pack: String): IconPackInfo {
         "iconback" -> addFallback(parser, info.iconBacks)
         "iconupon" -> addFallback(parser, info.iconUpons)
         "iconmask" -> addFallback(parser, info.iconMasks)
-        "scale" -> info.iconScale = parser.getAttributeValue(null, "factor")?.toFloatOrNull() ?: 1f
+        "scale" -> info.iconScale = safeIconScale(parser["factor"]?.toFloatOrNull() ?: 1f)
         "item" -> addIcon(parser, NormalIconEntry(parser["drawable"] ?: continue))
         "calendar" -> addIcon(parser, CalendarIconEntry(parser["prefix"] ?: continue))
         "dynamic-clock" -> {
@@ -169,8 +158,9 @@ fun loadIconPack(resources: Resources, pack: String): IconPackInfo {
       iconEntryMap.replaceAll { _, entry -> clockIconEntryMap[entry.name] ?: entry }
   } catch (e: Exception) {
     logE(e)
+  } finally {
+    (parser as? XmlResourceParser)?.close()
   }
 
-  if (parser is XmlResourceParser) parser.close()
   return info
 }

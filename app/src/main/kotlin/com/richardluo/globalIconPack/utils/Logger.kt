@@ -9,11 +9,16 @@ import io.github.libxposed.api.XposedInterface
 import java.lang.ref.WeakReference
 
 object Logger {
-  private var xposed: WeakReference<XposedInterface>? = null
+  @Volatile private var xposed: WeakReference<XposedInterface>? = null
 
   const val TAG = "[Global Icon Pack]"
 
-  val currentPackageName: String by lazy { ActivityThread.currentPackageName() ?: "" }
+  @Volatile private var packageName: String? = null
+
+  val currentPackageName: String
+    get() = packageName ?: ActivityThread.currentPackageName().orEmpty().also {
+      if (it.isNotEmpty()) packageName = it
+    }
 
   fun init(xposed: XposedInterface) {
     this.xposed = WeakReference(xposed)

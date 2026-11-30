@@ -2,18 +2,22 @@ package com.richardluo.globalIconPack.iconPack.model
 
 import android.graphics.drawable.Drawable
 import com.richardluo.globalIconPack.utils.PathDrawable
+import com.richardluo.globalIconPack.utils.safeIconScale
 import kotlin.collections.orEmpty
 
 class IconFallback(
   val iconBacks: List<Drawable>,
   val iconUpons: List<Drawable>,
   val iconMasks: List<Drawable>,
-  val iconScale: Float,
+  iconScale: Float,
   val scaleOnlyForeground: Boolean,
   val backAsAdaptiveBack: Boolean,
-  val nonAdaptiveScale: Float,
+  nonAdaptiveScale: Float,
   val convertToAdaptive: Boolean,
 ) {
+  val iconScale = safeIconScale(iconScale)
+  val nonAdaptiveScale = safeIconScale(nonAdaptiveScale)
+
   constructor(
     fs: FallbackSettings,
     getIcon: (String) -> Drawable?,

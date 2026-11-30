@@ -2,6 +2,7 @@ package com.richardluo.globalIconPack.utils
 
 import android.content.SharedPreferences
 import androidx.core.content.edit
+import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,18 +15,18 @@ import me.zhanghai.compose.preference.Preferences
 fun SharedPreferences.getPreferenceFlow(scope: CoroutineScope): MutableStateFlow<Preferences> =
   MutableStateFlow(preferences).apply { onEach { preferences = it }.launchIn(scope) }
 
-class MapMutablePreferences(private val map: MutableMap<String, Any> = mutableMapOf()) :
-  MutablePreferences {
+class MapMutablePreferences(map: MutableMap<String, Any> = mutableMapOf()) : MutablePreferences {
+  private val map = map.mapValuesTo(mutableMapOf()) { snapshotValue(it.value) }
   @Suppress("UNCHECKED_CAST") override fun <T> get(key: String): T? = map[key] as T?
 
-  override fun asMap(): Map<String, Any> = map
+  override fun asMap(): Map<String, Any> = Collections.unmodifiableMap(map.toMap())
 
   override fun toMutablePreferences(): MutablePreferences =
     MapMutablePreferences(map.toMutableMap())
 
   override fun <T> set(key: String, value: T?) {
     if (value != null) {
-      map[key] = value
+      map[key] = snapshotValue(value)
     } else {
       map -= key
     }
@@ -36,7 +37,8 @@ class MapMutablePreferences(private val map: MutableMap<String, Any> = mutableMa
   }
 }
 
-open class MapPreferences(private val map: Map<String, Any> = emptyMap()) : Preferences {
+open class MapPreferences(map: Map<String, Any> = emptyMap()) : Preferences {
+  private val map = Collections.unmodifiableMap(map.mapValues { snapshotValue(it.value) })
   @Suppress("UNCHECKED_CAST") override fun <T> get(key: String): T? = map[key] as T?
 
   override fun asMap(): Map<String, Any> = map
@@ -44,6 +46,9 @@ open class MapPreferences(private val map: Map<String, Any> = emptyMap()) : Pref
   override fun toMutablePreferences(): MutablePreferences =
     MapMutablePreferences(map.toMutableMap())
 }
+
+private fun snapshotValue(value: Any): Any =
+  if (value is Set<*>) Collections.unmodifiableSet(value.toSet()) else value
 
 private class InitMapPreferences(map: Map<String, Any> = emptyMap()) : MapPreferences(map)
 

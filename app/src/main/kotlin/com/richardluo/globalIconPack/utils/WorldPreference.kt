@@ -9,39 +9,44 @@ import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.service.XposedService
 
 object WorldPreference {
-  private lateinit var pref: SharedPreferences
   private const val NAME = BuildConfig.APPLICATION_ID + "_preferences"
+  private val cache = PreferenceCache(NAME)
 
   context(xposed: XposedInterface)
-  fun get(): SharedPreferences {
-    if (!::pref.isInitialized) pref = getPref(NAME)
-    return pref
-  }
+  fun get(): SharedPreferences = cache.get()
 
-  fun getInApp(xposed: XposedService? = XposedServiceRepo.service.value): SharedPreferences {
-    if (!::pref.isInitialized) pref = getPrefInApp(xposed, NAME)
-    return pref
-  }
+  fun getInApp(xposed: XposedService? = XposedServiceRepo.service.value): SharedPreferences =
+    cache.getInApp(xposed)
 }
 
 object AppPreference {
-  private lateinit var pref: SharedPreferences
   private const val NAME = "app"
+  private val cache = PreferenceCache(NAME)
 
   context(xposed: XposedInterface)
-  fun get(): SharedPreferences {
-    if (!::pref.isInitialized) pref = getPref(NAME)
-    return pref
-  }
+  fun get(): SharedPreferences = cache.get()
 
-  fun getInApp(xposed: XposedService? = XposedServiceRepo.service.value): SharedPreferences {
-    if (!::pref.isInitialized) pref = getPrefInApp(xposed, NAME)
-    return pref
-  }
+  fun getInApp(xposed: XposedService? = XposedServiceRepo.service.value): SharedPreferences =
+    cache.getInApp(xposed)
 }
 
-context(xposed: XposedInterface)
-private fun getPref(name: String) = xposed.getRemotePreferences(name)
+private class PreferenceCache(private val name: String) {
+  @Volatile private var hookPreferences: SharedPreferences? = null
+  private val appLock = Any()
+  private var appService: XposedService? = null
+  private var appPreferences: SharedPreferences? = null
 
-private fun getPrefInApp(xposed: XposedService?, name: String) =
-  xposed?.getRemotePreferences(name) ?: throw Exception("Xposed service isn't currently available!")
+  context(xposed: XposedInterface)
+  fun get(): SharedPreferences = hookPreferences ?: synchronized(this) {
+    hookPreferences ?: xposed.getRemotePreferences(name).also { hookPreferences = it }
+  }
+
+  fun getInApp(service: XposedService?): SharedPreferences = synchronized(appLock) {
+    if (appService !== service) {
+      appService = service
+      appPreferences = null
+    }
+    checkNotNull(service) { "Xposed service isn't currently available!" }
+    appPreferences ?: service.getRemotePreferences(name).also { appPreferences = it }
+  }
+}

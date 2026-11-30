@@ -3,6 +3,7 @@ package com.richardluo.globalIconPack.utils
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -36,11 +37,13 @@ open class UnClipAdaptiveIconDrawable(
   }
 
   protected fun draw(canvas: Canvas, path: Path) {
-    val mPaint = mPaintF?.getAs<Paint>(this) ?: return
-    val mLayersShaderF = mLayersShaderF ?: return
+    if (bounds.isEmpty) return
+    val mPaint = mPaintF?.getAs<Paint>(this) ?: return super.draw(canvas)
+    val mLayersShaderF = mLayersShaderF ?: return super.draw(canvas)
     if (mLayersShaderF.get(this) == null) {
-      val mLayersBitmap = mLayersBitmapF?.getAs<Bitmap>(this) ?: return
-      val mCanvas = mCanvasF?.getAs<Canvas>(this) ?: return
+      val mLayersBitmap = mLayersBitmapF?.getAs<Bitmap>(this) ?: return super.draw(canvas)
+      val mCanvas = mCanvasF?.getAs<Canvas>(this) ?: return super.draw(canvas)
+      mLayersBitmap.eraseColor(Color.TRANSPARENT)
       mCanvas.setBitmap(mLayersBitmap)
       background?.draw(mCanvas)
       foreground?.draw(mCanvas)
@@ -51,14 +54,20 @@ open class UnClipAdaptiveIconDrawable(
       mLayersShaderF.set(this, shader)
       mPaint.setShader(shader)
     }
-    canvas.apply {
-      translate(bounds.left.toFloat(), bounds.top.toFloat())
-      drawPath(path, mPaint)
-      translate(-bounds.left.toFloat(), -bounds.top.toFloat())
+    val saved = canvas.save()
+    try {
+      canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
+      canvas.drawPath(path, mPaint)
+    } finally {
+      canvas.restoreToCount(saved)
     }
   }
 
-  protected fun drawClip(canvas: Canvas) = getMask()?.let { draw(canvas, it) }
+  protected fun drawClip(canvas: Canvas): Unit? {
+    val mask = getMask()
+    if (mask == null) super.draw(canvas) else draw(canvas, mask)
+    return Unit
+  }
 
   protected fun getMask() = mMaskScaleOnly?.getAs<Path?>(this)
 

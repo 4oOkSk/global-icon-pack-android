@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.res.Configuration
 import android.os.Build
 import com.richardluo.globalIconPack.reflect.Resources
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicBoolean
 
 data class ThemeSig(val night: Int, val seq: Int)
@@ -24,18 +25,29 @@ class ThemeColorMonitor internal constructor(private val readAssetsSeq: () -> In
 
   @Volatile private var assetsSeq: Int? = readAssetsSeq()
   private val updating = AtomicBoolean(false)
+  private val refreshRequests = ConcurrentLinkedQueue<() -> Unit>()
 
-  fun update(doUpdate: () -> Unit) {
-    val newAssetsSeq = readAssetsSeq()
-    if (assetsSeq == newAssetsSeq || !updating.compareAndSet(false, true)) return
-    // A worker rebuilding resources can need Android locks held by a calling main/binder
-    // thread. Never make that caller wait; it can use the last published fallback meanwhile.
-    try {
-      if (assetsSeq == newAssetsSeq) return
-      doUpdate()
-      assetsSeq = newAssetsSeq
-    } finally {
-      updating.set(false)
+  fun update(doUpdate: () -> Unit) = update(null, doUpdate)
+
+  internal fun update(onRefreshed: (() -> Unit)?, doUpdate: () -> Unit) {
+    if (onRefreshed != null) refreshRequests.add(onRefreshed)
+    while (refreshRequests.isNotEmpty() || assetsSeq != readAssetsSeq()) {
+      // A resource rebuild can need Android locks held by a concurrent caller.
+      if (!updating.compareAndSet(false, true)) return
+      try {
+        val completions = buildList {
+          while (true) add(refreshRequests.poll() ?: break)
+        }
+        val observedSeq = readAssetsSeq()
+        if (completions.isNotEmpty() || assetsSeq != observedSeq) {
+          doUpdate()
+          assetsSeq = observedSeq
+          completions.forEach { it() }
+        }
+      } finally {
+        updating.set(false)
+      }
+      // Recheck after releasing ownership so a caller racing the release can also claim it.
     }
   }
 }

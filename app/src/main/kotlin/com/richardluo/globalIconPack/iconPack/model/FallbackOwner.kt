@@ -14,8 +14,7 @@ class FallbackOwner(
   }
 
   fun rebuild() {
-    if (!config.iconFallback) return
-    iconFallback = fallbackSettings?.let {
+    iconFallback = fallbackSettings?.takeIf { config.iconFallback }?.let {
       IconFallback(it, getIcon, config).orNullIfEmpty()
     }
   }

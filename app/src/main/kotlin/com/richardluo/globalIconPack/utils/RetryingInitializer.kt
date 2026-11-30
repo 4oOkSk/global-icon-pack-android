@@ -11,6 +11,17 @@ internal class RetryingInitializer<T : Any>(
   @Volatile private var value: T? = null
   @Volatile private var retryAt = 0L
   private val loading = AtomicBoolean(false)
+  private val readyListeners = LinkedHashSet<() -> Unit>()
+
+  /** Registers for the first successful publication. A value already published needs no callback. */
+  fun addOnReadyListener(listener: () -> Unit): () -> Unit {
+    val registration = { listener() }
+    synchronized(readyListeners) {
+      if (value != null) return {}
+      readyListeners.add(registration)
+    }
+    return { synchronized(readyListeners) { readyListeners.remove(registration) } }
+  }
 
   fun get(defer: Boolean, onFailure: (Throwable) -> Unit, create: () -> T?): T? {
     value?.let { return it }
@@ -21,14 +32,21 @@ internal class RetryingInitializer<T : Any>(
       return value
     }
     val task = Runnable {
+      var listeners = emptyList<() -> Unit>()
       try {
-        value = create()
+        val result = create()
+        if (result != null) synchronized(readyListeners) {
+          value = result
+          listeners = readyListeners.toList()
+          readyListeners.clear()
+        }
       } catch (error: Throwable) {
         onFailure(error)
       } finally {
         if (value == null) retryAt = nowMillis() + retryDelayMillis
         loading.set(false)
       }
+      listeners.forEach { listener -> runCatching(listener).onFailure(onFailure) }
     }
     if (defer) {
       try {

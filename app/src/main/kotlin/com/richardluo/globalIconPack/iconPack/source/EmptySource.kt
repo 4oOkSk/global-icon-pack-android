@@ -10,7 +10,7 @@ class EmptySource : Source {
 
   override fun getId(cn: ComponentName): Int? = null
 
-  override fun getId(cnList: List<ComponentName>): List<Int?> = emptyList()
+  override fun getId(cnList: List<ComponentName>): List<Int?> = List(cnList.size) { null }
 
   override fun getIconEntry(id: Int): IconEntry? = null
 

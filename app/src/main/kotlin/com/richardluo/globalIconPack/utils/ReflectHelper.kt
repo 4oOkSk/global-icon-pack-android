@@ -58,7 +58,7 @@ fun Class<*>.field(name: String) = runCatching {
   var clazz: Class<*>? = this
   while (clazz != null && clazz != Any::class.java) {
     try {
-      return@runCatching clazz.getDeclaredField(name)
+      return@runCatching clazz.getDeclaredField(name).apply { isAccessible = true }
     } catch (_: NoSuchFieldException) {
       clazz = clazz.superclass
     }
@@ -66,7 +66,6 @@ fun Class<*>.field(name: String) = runCatching {
   null
 }
   .getOrNull()
-  ?.apply { isAccessible = true }
   .also { if (it == null) log("No field $name is found on class ${this.name}") }
 
 inline fun <reified R> XposedInterface.Chain.proceed(): R? = proceed() as? R
@@ -79,7 +78,9 @@ fun Executable.hook(hooker: XposedInterface.Chain.() -> Any?) = runCatching {
 
 context(xposed: XposedInterface)
 fun List<Executable>.hook(hooker: XposedInterface.Chain.() -> Any?) = runCatching {
-  map { xposed.hook(it).intercept { chain -> hooker(chain) } }
+  installAllOrRollback(XposedInterface.HookHandle::unhook) {
+    xposed.hook(it).intercept { chain -> hooker(chain) }
+  }
 }
   .getOrNull { logE(it) }
 
@@ -146,7 +147,9 @@ inline fun Executable.hookCompat(crossinline block: HookBuilder.() -> Unit) = ru
 
 context(xposed: XposedInterface)
 inline fun List<Executable>.hookCompat(crossinline block: HookBuilder.() -> Unit) = runCatching {
-  map { xposed.hook(it).intercept(HookBuilder().apply { block() }) }
+  installAllOrRollback(XposedInterface.HookHandle::unhook) {
+    xposed.hook(it).intercept(HookBuilder().apply { block() })
+  }
 }
   .getOrNull { logE(it) }
 
@@ -185,7 +188,9 @@ class TryHookScope<T>(xposed: XposedInterface) : TryHookResult<T>, XposedInterfa
 
   fun <T> TryHookResult<T>.failOnFail() {
     if (!isDone) fail()
-    this@TryHookScope.unhookRegistry.addAll(this.unhookRegistry)
+    if (unhookRegistry === this@TryHookScope.unhookRegistry) return
+    this@TryHookScope.unhookRegistry.addAll(unhookRegistry)
+    if (this is TryHookScope<*>) unhookRegistry.clear()
   }
 
   fun tryDo(block: () -> T) {
@@ -193,10 +198,11 @@ class TryHookScope<T>(xposed: XposedInterface) : TryHookResult<T>, XposedInterfa
     try {
       result = block()
       isDone = true
-    } catch (_: Exception) {
-      unhookRegistry.forEach { it.unhook() }
-    } finally {
+    } catch (error: Throwable) {
+      unhookRegistry.rollbackHooks(error, XposedInterface.HookHandle::unhook)
       unhookRegistry.clear()
+      if (error !is Exception) throw error
+      if (error.suppressed.isNotEmpty()) logE(error)
     }
   }
 

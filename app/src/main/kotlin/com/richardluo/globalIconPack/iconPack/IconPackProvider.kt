@@ -38,23 +38,24 @@ class IconPackProvider : ContentProvider() {
     selectionArgs: Array<out String>?,
     sortOrder: String?,
   ): Cursor? {
-    val iconPackDB = iconPackDB ?: return null
-    selectionArgs ?: return null
+    val args: Array<out String?> = selectionArgs ?: return null
+    when (uri) {
+      FALLBACK -> if (args.size != 1) return null
+      ICON -> if (args.size !in 3..(2 + MAX_ICON_QUERY_KEYS)) return null
+      else -> return null
+    }
+    val pack = args[0] ?: return null
+    if (!isValidIconPackName(pack)) return null
+    val components = if (uri == ICON) {
+      (2 until args.size).map { args[it]?.let(::unflattenFromString) ?: return null }
+    } else emptyList()
     return strictModeAllowThreadDiskReads {
       runCatching {
-        when (uri) {
-          FALLBACK ->
-            if (selectionArgs.isNotEmpty()) iconPackDB.getFallbackSettings(selectionArgs[0])
-            else null
-          ICON ->
-            if (selectionArgs.size >= 3) {
-              iconPackDB.getIcon(
-                selectionArgs[0],
-                selectionArgs.drop(2).mapNotNull { unflattenFromString(it) },
-                selectionArgs[1].toBoolean(),
-              )
-            } else null
-          else -> null
+        val db = iconPackDB ?: return null
+        synchronized(db) {
+          if (!db.isKnownPack(pack)) return null
+          if (uri == FALLBACK) db.getFallbackSettings(pack)
+          else db.getIcon(pack, components, args[1].toBoolean())
         }
       }
         .getOrNull { Log.e(TAG, "", it) }
@@ -75,7 +76,9 @@ class IconPackProvider : ContentProvider() {
   ): Int = 0
 }
 
-private inline fun <T> strictModeAllowThreadDiskReads(crossinline block: () -> T): T {
+internal const val MAX_ICON_QUERY_KEYS = 500
+
+private inline fun <T> strictModeAllowThreadDiskReads(block: () -> T): T {
   val oldPolicy = StrictMode.allowThreadDiskReads()
   return try {
     block()

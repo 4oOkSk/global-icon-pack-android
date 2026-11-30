@@ -76,4 +76,27 @@ class RetryingInitializerTest {
     assertEquals("ready", source.get(true, unexpectedFailure) { "ready" })
     assertEquals(1, failures)
   }
+
+  @Test fun readyListenersObservePublishedValueAfterBackgroundRetry() {
+    var now = 0L
+    val queued = mutableListOf<Runnable>()
+    val source = RetryingInitializer<String>({ now }, { queued.add(it) })
+    val seen = mutableListOf<String?>()
+    val unsubscribe = source.addOnReadyListener { error("Cancelled listener ran") }
+    source.addOnReadyListener {
+      seen.add(source.get(true, unexpectedFailure) { error("Already published") })
+    }
+    assertNull(source.get(true, unexpectedFailure) { null })
+    queued.removeAt(0).run()
+    assertTrue(seen.isEmpty())
+    unsubscribe()
+
+    now = 5_000
+    assertNull(source.get(true, unexpectedFailure) { "ready" })
+    queued.removeAt(0).run()
+    source.addOnReadyListener { error("Ready registrations are only for future publication") }
+    assertEquals("ready", source.get(false, unexpectedFailure) { error("Already published") })
+    assertEquals(listOf("ready"), seen)
+    assertTrue(queued.isEmpty())
+  }
 }

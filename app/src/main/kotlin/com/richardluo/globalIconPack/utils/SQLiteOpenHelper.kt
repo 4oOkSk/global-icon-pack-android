@@ -67,7 +67,7 @@ abstract class SQLiteOpenHelper(
   private var mOpenParamsBuilder: OpenParams.Builder,
 ) : AutoCloseable {
   /** Return the name of the SQLite database being opened, as given to the constructor. */
-  var databaseName: String?
+  @Volatile @set:Synchronized var databaseName: String? = name
   private val mNewVersion: Int
   private val mMinimumSupportedVersion: Int
 
@@ -138,7 +138,6 @@ abstract class SQLiteOpenHelper(
   init {
     Objects.requireNonNull(mOpenParamsBuilder)
     require(version >= 1) { "Version must be >= 1, was $version" }
-    this.databaseName = name
     mNewVersion = version
     mMinimumSupportedVersion = max(0.0, minimumSupportedVersion.toDouble()).toInt()
     mOpenParamsBuilder.addOpenFlags(SQLiteDatabase.CREATE_IF_NECESSARY)
@@ -155,10 +154,20 @@ abstract class SQLiteOpenHelper(
 
   fun migrate(name: String, block: (File?) -> Unit) {
     synchronized(this) {
-      if (mDatabase != null && mDatabase!!.isOpen) mDatabase!!.close()
-      mDatabase = null
-      block(getDatabaseFile())
-      databaseName = name
+      check(!mIsInitializing) { "Migration requested during database initialization or migration" }
+      check(mDatabase?.let { it.isOpen && it.inTransaction() } != true) {
+        "Migration requested during an active transaction"
+      }
+      mIsInitializing = true
+      try {
+        val source = getDatabaseFile()
+        mDatabase?.takeIf { it.isOpen }?.close()
+        mDatabase = null
+        block(source)
+        databaseName = name
+      } finally {
+        mIsInitializing = false
+      }
     }
   }
 
@@ -268,17 +277,19 @@ abstract class SQLiteOpenHelper(
     var db = mDatabase
     try {
       mIsInitializing = true
+      val params = mOpenParamsBuilder.build()
 
       if (db != null) {
         if (writable && db.isReadOnly) {
-          db.close()
-          db = SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READWRITE)
+          db = SQLiteDatabase.openDatabase(
+            File(db.path),
+            OpenParams.Builder(params).removeOpenFlags(SQLiteDatabase.OPEN_READONLY).build(),
+          )
         }
       } else {
         val filePath = getDatabaseFile()
         if (filePath == null) throw Exception("db file is null!")
         else {
-          val params = mOpenParamsBuilder.build()
           try {
             db = SQLiteDatabase.openDatabase(filePath, params)
           } catch (ex: SQLException) {
@@ -327,23 +338,21 @@ abstract class SQLiteOpenHelper(
           }
         } else {
           db.transaction {
-            try {
-              if (version == 0) {
-                onCreate(this)
-              } else {
-                if (version > mNewVersion) {
-                  onDowngrade(this, version, mNewVersion)
-                } else {
-                  onUpgrade(this, version, mNewVersion)
-                }
+            val currentVersion = this.version
+            if (currentVersion != mNewVersion) {
+              when {
+                currentVersion == 0 -> onCreate(this)
+                currentVersion > mNewVersion -> onDowngrade(this, currentVersion, mNewVersion)
+                else -> onUpgrade(this, currentVersion, mNewVersion)
               }
               setVersion(mNewVersion)
-            } finally {}
+            }
           }
         }
       }
 
       onOpen(db)
+      mDatabase?.takeIf { it !== db && it.isOpen }?.close()
       mDatabase = db
       return db
     } catch (e: Exception) {

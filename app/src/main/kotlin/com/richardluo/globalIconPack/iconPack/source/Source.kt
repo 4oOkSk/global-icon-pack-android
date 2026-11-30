@@ -11,12 +11,35 @@ import com.richardluo.globalIconPack.iconPack.model.IconFallback
 import com.richardluo.globalIconPack.utils.IconHelper
 import io.github.libxposed.api.XposedInterface
 
+enum class LookupStatus {
+  FOUND,
+  NOT_FOUND,
+  DEFERRED,
+}
+
+data class LookupResult(val status: LookupStatus, val id: Int? = null) {
+  companion object {
+    val NotFound = LookupResult(LookupStatus.NOT_FOUND, null)
+    val Deferred = LookupResult(LookupStatus.DEFERRED, null)
+
+    fun found(id: Int) = LookupResult(LookupStatus.FOUND, id)
+  }
+}
+
 interface Source {
   fun updateResources()
 
   fun getId(cn: ComponentName): Int?
 
   fun getId(cnList: List<ComponentName>): List<Int?>
+
+  fun lookupId(cn: ComponentName): LookupResult =
+    getId(cn)?.let(LookupResult::found) ?: LookupResult.NotFound
+
+  fun lookupIds(cnList: List<ComponentName>): List<LookupResult> =
+    getId(cnList).map { it?.let(LookupResult::found) ?: LookupResult.NotFound }
+
+  fun getResourceGeneration(): Int = 0
 
   fun getIconEntry(id: Int): IconEntry?
 
