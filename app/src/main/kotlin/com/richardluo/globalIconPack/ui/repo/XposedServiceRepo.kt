@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal fun <T : Any> MutableStateFlow<T?>.clearIfCurrent(service: T) =
+  compareAndSet(service, null)
+
 object XposedServiceRepo {
   private val _service = MutableStateFlow<XposedService?>(null)
   val service: StateFlow<XposedService?> = _service.asStateFlow()
@@ -22,7 +25,7 @@ object XposedServiceRepo {
         }
 
         override fun onServiceDied(service: XposedService) {
-          _service.value = null
+          _service.clearIfCurrent(service)
         }
       }
     )

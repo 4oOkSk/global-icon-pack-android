@@ -31,6 +31,7 @@ import com.richardluo.globalIconPack.ui.model.AnyCompIcon
 import com.richardluo.globalIconPack.ui.model.AppCompInfo
 import com.richardluo.globalIconPack.ui.model.CompInfo
 import com.richardluo.globalIconPack.ui.model.IconEntryWithPack
+import com.richardluo.globalIconPack.ui.model.IconPack
 import com.richardluo.globalIconPack.ui.model.OriginalIcon
 import com.richardluo.globalIconPack.ui.model.VariantIcon
 import com.richardluo.globalIconPack.ui.model.VariantPackIcon
@@ -39,26 +40,27 @@ import com.richardluo.globalIconPack.ui.repo.Apps
 import com.richardluo.globalIconPack.utils.ContextVM
 import com.richardluo.globalIconPack.utils.ILoadable
 import com.richardluo.globalIconPack.utils.Loadable
+import com.richardluo.globalIconPack.utils.Logger
 import com.richardluo.globalIconPack.utils.SingletonManager.get
 import com.richardluo.globalIconPack.utils.WorldPreference
 import com.richardluo.globalIconPack.utils.get
-import com.richardluo.globalIconPack.utils.ifNotEmpty
 import com.richardluo.globalIconPack.utils.map
 import com.richardluo.globalIconPack.utils.runCatchingToast
 import com.richardluo.globalIconPack.utils.unflattenFromString
-import java.io.OutputStreamWriter
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
 
 class IconVariantVM(context: Application) :
   ContextVM(context), IAppsFilter by AppsFilter(), IconsHolder, ILoadable by Loadable() {
@@ -82,7 +84,7 @@ class IconVariantVM(context: Application) :
       ?.orNullIfEmpty()
   private val iconPackConfig = IconPackConfig(WorldPreference.getInApp())
 
-  override val updateFlow: Flow<*> = iconPackDB.iconsUpdateFlow
+  override val updateFlow: Flow<Unit> = iconPackDB.iconsUpdateFlow.map { Unit }.onStart { emit(Unit) }
 
   private val icons =
     combine(Apps.flow, updateFlow) { apps, _ ->
@@ -99,6 +101,7 @@ class IconVariantVM(context: Application) :
   val modified =
     iconPackDB.modifiedUpdateFlow
       .map { iconPackDB.isPackModified(pack) }
+      .onStart { emit(iconPackDB.isPackModified(pack)) }
       .flowOn(Dispatchers.IO)
       .stateIn(viewModelScope, SharingStarted.Lazily, false)
 
@@ -110,17 +113,39 @@ class IconVariantVM(context: Application) :
     fallbackIconCache.unregisterClearOnThemeChange()
   }
 
-  fun getIconEntry(cnList: List<ComponentName>) =
-    iconPackDB
-      .getIcon(pack, cnList, false)
-      .useMapToArray(cnList.size) { _, c ->
-        val entry = IconEntry.from(c.getBlob(GetIconCol.Entry))
-        val pack = c.getString(GetIconCol.Pack)
-        val id = c.getInt(GetIconCol.Id).takeIf { it != 0 }
-        val iconPack = if (pack.isNotEmpty()) iconPackCache[pack] else iconPack
-        iconPack.makeValidEntry(entry, id)?.let { IconEntryWithPack(it, iconPack) }
+  private fun loadSourcePack(source: String) =
+    if (source.isEmpty() || source == pack) iconPack
+    else {
+      try {
+        context.packageManager.getApplicationInfo(source, 0)
+        iconPackCache[source].takeIf { it.isAvailable }
+      } catch (e: Exception) {
+        Logger.logE(IllegalStateException("Unable to load source icon pack $source", e))
+        null
       }
-      .asList()
+    }
+
+  fun getIconEntry(cnList: List<ComponentName>): List<IconEntryWithPack?> {
+    val sources = mutableMapOf<String, IconPack?>()
+    return try {
+      iconPackDB.getIcon(pack, cnList, false).useMapToArray(cnList.size) { index, c ->
+        try {
+          val entry = IconEntry.from(c.getBlob(GetIconCol.Entry))
+          val source = c.getString(GetIconCol.Pack)
+          if (!sources.containsKey(source)) sources[source] = loadSourcePack(source)
+          val sourcePack = sources[source] ?: return@useMapToArray null
+          val id = c.getInt(GetIconCol.Id).takeIf { it != 0 }
+          sourcePack.makeValidEntry(entry, id)?.let { IconEntryWithPack(it, sourcePack) }
+        } catch (e: Exception) {
+          Logger.logE(IllegalStateException("Unable to load icon variant for ${cnList[index]}", e))
+          null
+        }
+      }.asList()
+    } catch (e: Exception) {
+      Logger.logE(e)
+      List(cnList.size) { null }
+    }
+  }
 
   override fun mapIconEntry(cnList: List<ComponentName>) = getIconEntry(cnList)
 
@@ -158,8 +183,6 @@ class IconVariantVM(context: Application) :
       runCatchingToast(context) {
         val packageName = info.componentName.packageName
         iconPackDB.clearPackage(iconPack, packageName)
-        // Shortcuts
-        iconPackDB.clearPackage(iconPack, "$packageName@")
       }
     }
   }
@@ -183,21 +206,27 @@ class IconVariantVM(context: Application) :
   }
 
   fun autoFill(packs: List<String>) {
-    packs.ifEmpty {
-      return
-    }
+    if (packs.isEmpty()) return
+    val selectedPacks = packs.toList()
     launchLoading(viewModelScope) {
-      val iconPacks = packs.map { iconPackCache[it] }
-      icons.first()?.forEach { icons ->
-        icons.forEach { (info, entry) ->
-          if (entry != null) return@forEach
-          val cn = info.componentName
-          iconPacks.firstNotNullOfOrNull { iconPack ->
-            iconPack.getIconEntry(cn)?.also {
-              iconPackDB.insertOrUpdateIcon(pack, cn, it, iconPack)
+      runCatchingToast(context) {
+        val missingPacks = withContext(Dispatchers.IO) {
+          val snapshot = icons.filterNotNull().first()
+          val sources = selectedPacks.associateWith(::loadSourcePack)
+          val availablePacks = sources.values.filterNotNull()
+          if (availablePacks.isNotEmpty()) iconPackDB.transaction {
+            snapshot.forEach { group ->
+              group.filter { it.entry == null }.forEach { (info) ->
+                val cn = info.componentName
+                availablePacks.firstNotNullOfOrNull { source ->
+                  source.getIconEntry(cn)?.also { insertOrUpdateIcon(pack, cn, it, source) }
+                }
+              }
             }
           }
+          sources.filterValues { it == null }.keys
         }
+        showMissingPacks(missingPacks)
       }
     }
   }
@@ -205,67 +234,89 @@ class IconVariantVM(context: Application) :
   fun export(uri: Uri) =
     launchLoading(viewModelScope) {
       runCatchingToast(context) {
-        val xml = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?><resources>\n")
-        iconPackDB.getAllIcons(pack, Apps.getAllWithShortcuts()).useEachRow { c ->
-          val entry = IconEntry.from(c.getBlob(GetAllIconsCol.Entry))
-          val cn =
-            ComponentName(
+        withContext(Dispatchers.IO) {
+          val packages = icons.filterNotNull().first().flatMap { group ->
+            group.map { it.info.componentName.packageName }
+          }.distinct()
+          val output = context.contentResolver.openOutputStream(uri, "wt")
+            ?: throw IOException("Unable to open the export file.")
+          output.use { stream ->
+            val xml = Xml.newSerializer()
+            xml.setOutput(stream, "UTF-8")
+            xml.startDocument("UTF-8", null)
+            xml.startTag(null, "resources")
+            iconPackDB.getAllIcons(pack, packages + packages.map { "$it@" }).useEachRow { c ->
+              val entry = IconEntry.from(c.getBlob(GetAllIconsCol.Entry))
+              val (tag, nameAttribute) = when (entry.type) {
+                IconEntry.Type.Normal -> "item" to "drawable"
+                IconEntry.Type.Calendar -> "calendar" to "prefix"
+                IconEntry.Type.Clock -> return@useEachRow
+              }
+              val cn = ComponentName(
                 c.getString(GetAllIconsCol.PackageName),
                 c.getString(GetAllIconsCol.ClassName),
-              )
-              .flattenToString()
-          val name = entry.name
-          val pack = c.getString(GetAllIconsCol.Pack)
-          when (entry.type) {
-            IconEntry.Type.Normal ->
-              xml.append(
-                "<item component=\"$cn\" drawable=\"$name\"${pack.ifNotEmpty { " pack=\"$it\"" }}/>\n"
-              )
-            IconEntry.Type.Calendar ->
-              xml.append(
-                "<calendar component=\"$cn\" prefix=\"$name\"${pack.ifNotEmpty { " pack=\"$it\"" }}/>\n"
-              )
-            // Can not handle entries of other types
-            else -> {}
+              ).flattenToString()
+              val source = c.getString(GetAllIconsCol.Pack)
+              xml.startTag(null, tag)
+              xml.attribute(null, "component", cn)
+              xml.attribute(null, nameAttribute, entry.name)
+              if (source.isNotEmpty()) xml.attribute(null, "pack", source)
+              xml.endTag(null, tag)
+            }
+            xml.endTag(null, "resources")
+            xml.endDocument()
           }
         }
-        OutputStreamWriter(context.contentResolver.openOutputStream(uri, "wt")).use {
-          it.write(xml.append("</resources>\n").toString())
-        }
-        withContext(Dispatchers.Main) {
-          Toast.makeText(context, R.string.iconVariant_info_exported, Toast.LENGTH_LONG).show()
-        }
+        Toast.makeText(context, R.string.iconVariant_info_exported, Toast.LENGTH_LONG).show()
       }
     }
 
   fun import(uri: Uri) =
     launchLoading(viewModelScope) {
       runCatchingToast(context) {
-        context.contentResolver.openInputStream(uri).use {
-          val parser = XmlPullParserFactory.newInstance().newPullParser()
-          parser.setInput(it, Xml.Encoding.UTF_8.toString())
-          iconPackDB.transaction {
-            while (parser.next() != XmlPullParser.END_DOCUMENT) {
-              if (parser.eventType != XmlPullParser.START_TAG) continue
-              val cn = parser["component"]?.let { unflattenFromString(it) } ?: continue
-              val entry =
-                when (parser.name) {
+        val missingPacks = withContext(Dispatchers.IO) {
+          val sources = mutableMapOf<String, IconPack?>()
+          val input = context.contentResolver.openInputStream(uri)
+            ?: throw IOException("Unable to open the import file.")
+          input.use { stream ->
+            val parser = Xml.newPullParser()
+            parser.setInput(stream, "UTF-8")
+            iconPackDB.transaction {
+              while (parser.next() != XmlPullParser.END_DOCUMENT) {
+                if (parser.eventType != XmlPullParser.START_TAG) continue
+                val cn = parser["component"]?.let(::parseExportedComponent) ?: continue
+                val entry = when (parser.name) {
                   "item" -> NormalIconEntry(parser["drawable"] ?: continue)
                   "calendar" -> CalendarIconEntry(parser["prefix"] ?: continue)
                   else -> continue
                 }
-              insertOrUpdateIcon(
-                pack,
-                cn,
-                entry,
-                parser["pack"]?.let { iconPackCache[it] } ?: iconPack,
-              )
+                val source = parser["pack"].orEmpty()
+                if (!sources.containsKey(source)) sources[source] = loadSourcePack(source)
+                val sourcePack = sources[source] ?: continue
+                insertOrUpdateIcon(pack, cn, entry, sourcePack)
+              }
             }
           }
+          sources.filterValues { it == null }.keys
         }
-        withContext(Dispatchers.Main) {
+        if (missingPacks.isEmpty()) {
           Toast.makeText(context, R.string.iconVariant_info_imported, Toast.LENGTH_LONG).show()
-        }
+        } else showMissingPacks(missingPacks)
       }
     }
+
+  private fun showMissingPacks(packs: Set<String>) {
+    if (packs.isEmpty()) return
+    val names = packs.joinToString()
+    Toast.makeText(context, "Unavailable icon packs were skipped ($names).", Toast.LENGTH_LONG)
+      .show()
+  }
+
+  private fun parseExportedComponent(value: String): ComponentName? {
+    val separator = value.indexOf('/')
+    if (separator > 0 && value[separator - 1] == '@') {
+      return ComponentName(value.substring(0, separator), value.substring(separator + 1))
+    }
+    return unflattenFromString(value)
+  }
 }

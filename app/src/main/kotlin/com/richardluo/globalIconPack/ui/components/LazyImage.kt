@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope.Companion.DefaultFilterQuality
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import com.richardluo.globalIconPack.ui.viewModel.emptyImageBitmap
+import com.richardluo.globalIconPack.utils.Logger
+import kotlinx.coroutines.CancellationException
 
 interface ImageHolder {
   fun getImage(): ImageBitmap?
@@ -62,7 +65,16 @@ fun LazyImage(
   imageHolder: ImageHolder,
 ) {
   var image by remember(imageHolder) { mutableStateOf(imageHolder.getImage()) }
-  if (image == null) LaunchedEffect(imageHolder) { image = imageHolder.loadImage() }
+  if (image == null) LaunchedEffect(imageHolder) {
+    try {
+      image = imageHolder.loadImage()
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      Logger.logE(e)
+      image = emptyImageBitmap
+    }
+  }
   Crossfade(targetState = image, modifier = modifier) { targetImage ->
     if (targetImage != null)
       Image(

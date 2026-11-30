@@ -88,7 +88,8 @@ class AppIconListPageNavKeySerializer : KSerializer<AppIconListPageNavKey> {
   override fun serialize(encoder: Encoder, value: AppIconListPageNavKey) {
     val parcel = Parcel.obtain()
     try {
-      value.writeToParcel(parcel, 0)
+      // The live entry is loaded by AppIconListVM. Its icon pack may disappear before restore.
+      value.copy(icon = value.icon.info to null).writeToParcel(parcel, 0)
       val bytes = parcel.marshall()
       encoder.encodeSerializableValue(ByteArraySerializer(), bytes)
     } finally {
@@ -151,9 +152,9 @@ fun AppIconListPage(iconsHolder: IconsHolder, appIcon: AppCompIcon) {
         WithSearch(expandSearchBar, vm.searchText) {
           TwoRowsTopAppBar(
             navigationIcon = {
-              val backStack = LocalBackStack.current!!
+              val backStack = LocalBackStack.current
               IconButtonWithTooltip(Icons.AutoMirrored.Outlined.ArrowBack, "Back") {
-                backStack.removeLastOrNull()
+                if ((backStack?.size ?: 0) > 1) backStack?.removeLastOrNull()
               }
             },
             title = { expanded ->
@@ -168,7 +169,9 @@ fun AppIconListPage(iconsHolder: IconsHolder, appIcon: AppCompIcon) {
                         },
                       contentScale = ContentScale.Fit,
                       imageHolder =
-                        remember(entry?.entry?.name) { iconsHolder.getImageHolder(compIcon) },
+                        remember(packageName, entry?.pack?.pack, entry?.entry?.type, entry?.entry?.name) {
+                          iconsHolder.getImageHolder(compIcon)
+                        },
                     )
                   },
                   {
@@ -194,7 +197,9 @@ fun AppIconListPage(iconsHolder: IconsHolder, appIcon: AppCompIcon) {
                     modifier = Modifier.size(36.dp).clickable { openChooser(compIcon) },
                     contentScale = ContentScale.Fit,
                     imageHolder =
-                      remember(entry?.entry?.name) { iconsHolder.getImageHolder(compIcon) },
+                      remember(packageName, entry?.pack?.pack, entry?.entry?.type, entry?.entry?.name) {
+                        iconsHolder.getImageHolder(compIcon)
+                      },
                   )
                   Spacer(modifier = Modifier.width(12.dp))
                   OneLineText(info.label)
@@ -257,7 +262,7 @@ fun AppIconListPage(iconsHolder: IconsHolder, appIcon: AppCompIcon) {
       beyondViewportPageCount = 0,
     ) {
       IconList(
-        tabs[it].flow.getValue(null),
+        tabs.getOrNull(it)?.flow?.getValue(null),
         pagePadding,
         iconsHolder::getImageHolder,
         ::openChooser,
@@ -286,7 +291,9 @@ private fun IconList(
               contentDescription = info.label,
               modifier = Modifier.aspectRatio(1f),
               contentScale = ContentScale.Fit,
-              imageHolder = remember(it.entry?.entry?.name) { getImageHolder(it) },
+              imageHolder = remember(it.entry?.pack?.pack, it.entry?.entry?.type, it.entry?.entry?.name) {
+                getImageHolder(it)
+              },
             )
           },
           { OneLineText(info.label) },

@@ -47,11 +47,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -60,6 +62,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
+import androidx.core.os.BundleCompat
 import androidx.lifecycle.lifecycleScope
 import com.richardluo.globalIconPack.AppPref
 import com.richardluo.globalIconPack.BuildConfig
@@ -82,16 +85,20 @@ import com.richardluo.globalIconPack.ui.components.SampleTheme
 import com.richardluo.globalIconPack.ui.components.WarnDialog
 import com.richardluo.globalIconPack.ui.components.myPreferenceTheme
 import com.richardluo.globalIconPack.ui.components.pinnedScrollBehaviorWithPager
+import com.richardluo.globalIconPack.ui.repo.IconPackApps
 import com.richardluo.globalIconPack.ui.viewModel.MainVM
 import com.richardluo.globalIconPack.utils.AppPreference
+import com.richardluo.globalIconPack.utils.Logger
 import com.richardluo.globalIconPack.utils.consumable
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import me.zhanghai.compose.preference.LocalPreferenceFlow
@@ -101,13 +108,43 @@ import me.zhanghai.compose.preference.rememberPreferenceState
 
 class MainActivity : ComponentActivity() {
   private val vm: MainVM by viewModels()
+  private val pendingIconPackIntents = mutableStateListOf<Intent>()
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
 
-    // If onNewIntent() is not getting called
-    applyIconPackIfNeeded(intent)
+    if (savedInstanceState == null) enqueueApplyIconPack(intent)
+    else {
+      pendingIconPackIntents.addAll(
+        BundleCompat.getParcelableArrayList(savedInstanceState, PENDING_ICON_PACKS, Intent::class.java)
+          .orEmpty()
+      )
+    }
+    lifecycleScope.launch {
+      snapshotFlow { pendingIconPackIntents.firstOrNull() }.filterNotNull().collect { pending ->
+        vm.sharedPrefFlow.filterNotNull().first()
+        val packageName = runCatching { pending.getStringExtra("packageName") }
+          .onFailure(Logger::logE).getOrNull()
+        if (packageName != null && IconPackApps.isInstalledIconPack(packageName)) {
+          vm.sharedPrefFlow.filterNotNull().first()
+          vm.prefFlow.update {
+            it.toMutablePreferences().apply { set(Pref.ICON_PACK.key, packageName) }
+          }
+          val applied = combine(vm.savedIconPack, vm.prefFlow) { saved, requested ->
+            when {
+              saved == packageName -> true
+              requested.get(Pref.ICON_PACK) != packageName -> false
+              else -> null
+            }
+          }.filterNotNull().first()
+          if (applied) {
+            Toast.makeText(this@MainActivity, R.string.info_iconPackApplied, Toast.LENGTH_LONG).show()
+          }
+        }
+        pendingIconPackIntents.removeAt(0)
+      }
+    }
 
     setContent {
       SampleTheme {
@@ -147,22 +184,17 @@ class MainActivity : ComponentActivity() {
 
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
-    applyIconPackIfNeeded(intent)
+    enqueueApplyIconPack(intent)
   }
 
-  private fun applyIconPackIfNeeded(intent: Intent) {
-    val prefFlow = vm.prefFlow
-    if (
-      vm.sharedPrefFlow.value != null &&
-        intent.action == "${BuildConfig.APPLICATION_ID}.APPLY_ICON_PACK"
-    ) {
-      prefFlow.update {
-        it.toMutablePreferences().apply {
-          set(Pref.ICON_PACK.key, intent.getStringExtra("packageName"))
-        }
-      }
-      Toast.makeText(this, R.string.info_iconPackApplied, Toast.LENGTH_LONG).show()
-    }
+  override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
+    outState.putParcelableArrayList(PENDING_ICON_PACKS, ArrayList(pendingIconPackIntents))
+  }
+
+  private fun enqueueApplyIconPack(intent: Intent) {
+    if (intent.action == "${BuildConfig.APPLICATION_ID}.APPLY_ICON_PACK")
+      pendingIconPackIntents.add(Intent(intent))
   }
 
   @Composable
@@ -248,7 +280,7 @@ class MainActivity : ComponentActivity() {
         flow
           .map { it.get(Pref.MODE) }
           .distinctUntilChanged()
-          .onEach { mode ->
+          .collect { mode ->
             // Ask for notification permission used for foreground service
             if (
               mode == MODE_PROVIDER &&
@@ -258,7 +290,6 @@ class MainActivity : ComponentActivity() {
             )
               requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 200)
           }
-          .launchIn(lifecycleScope)
       }
 
       Box {
@@ -321,5 +352,9 @@ class MainActivity : ComponentActivity() {
 
       if (vm.loading > 0) LoadingDialog()
     }
+  }
+
+  private companion object {
+    const val PENDING_ICON_PACKS = "pendingIconPackIntents"
   }
 }

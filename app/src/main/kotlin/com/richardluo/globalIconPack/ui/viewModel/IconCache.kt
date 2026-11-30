@@ -23,8 +23,9 @@ import com.richardluo.globalIconPack.ui.model.IconEntryWithPack
 import com.richardluo.globalIconPack.ui.model.IconPack
 import com.richardluo.globalIconPack.utils.ThemeSig
 import com.richardluo.globalIconPack.utils.currentThemeSig
-import com.richardluo.globalIconPack.utils.getOrPut
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -38,6 +39,31 @@ private class BitmapLruCache<K : Any>(bytes: Long) :
 class IconCache(private val context: Application, factor: Int = 4) : ComponentCallbacks2 {
   private val bitmapCache = BitmapLruCache<String>(Runtime.getRuntime().maxMemory() / factor)
   private val taskMap = mutableMapOf<String, Deferred<ImageBitmap>>()
+  private val generation = AtomicLong()
+
+  private suspend fun load(key: String, loadBitmap: () -> ImageBitmap): ImageBitmap {
+    val task = synchronized(taskMap) {
+      bitmapCache[key]?.let { return it }
+      taskMap.getOrPut(key) {
+        val currentGeneration = generation.get()
+        CoroutineScope(Dispatchers.IO).async(start = CoroutineStart.LAZY) {
+          try {
+            val bitmap = loadBitmap()
+            synchronized(taskMap) {
+              if (generation.get() == currentGeneration) bitmapCache.put(key, bitmap)
+            }
+            bitmap
+          } finally {
+            synchronized(taskMap) {
+              if (generation.get() == currentGeneration) taskMap.remove(key)
+            }
+          }
+        }
+      }
+    }
+    task.start()
+    return task.await()
+  }
 
   fun getIcon(info: CompInfo, entry: IconEntryWithPack?, basePack: IconPack) =
     if (entry != null) getPackIcon(entry) else getFallbackIcon(info, basePack)
@@ -50,7 +76,10 @@ class IconCache(private val context: Application, factor: Int = 4) : ComponentCa
   fun getPackIcon(entry: IconEntryWithPack) = getPackIcon(entry.entry, entry.pack)
 
   fun getPackIcon(entry: IconEntry, iconPack: IconPack) =
-    bitmapCache["${iconPack.pack}/icon/${entry.name}"]
+    bitmapCache[packIconKey(entry, iconPack)]
+
+  private fun packIconKey(entry: IconEntry, iconPack: IconPack) =
+    "${iconPack.pack}/icon/${entry.type}/${entry.name}"
 
   suspend fun loadIcon(
     info: CompInfo,
@@ -80,23 +109,19 @@ class IconCache(private val context: Application, factor: Int = 4) : ComponentCa
         config,
       )
     else
-      bitmapCache.getOrPut("${basePack.pack}/fallback/${info.componentName}", taskMap) {
-        CoroutineScope(Dispatchers.IO).async {
-          info.getIcon(context)?.let {
-            IconPack.genIconFrom(basePack.res, it, iconFallback, config)
-              .toSafeBitmap()
-              .asImageBitmap()
-          } ?: emptyImageBitmap
-        }
+      load("${basePack.pack}/fallback/${info.componentName}") {
+        info.getIcon(context)?.let {
+          IconPack.genIconFrom(basePack.res, it, iconFallback, config)
+            .toSafeBitmap()
+            .asImageBitmap()
+        } ?: emptyImageBitmap
       }
 
   suspend fun loadPackIcon(entry: IconEntryWithPack) = loadPackIcon(entry.entry, entry.pack)
 
   suspend fun loadPackIcon(entry: IconEntry, iconPack: IconPack) =
-    bitmapCache.getOrPut("${iconPack.pack}/icon/${entry.name}", taskMap) {
-      CoroutineScope(Dispatchers.IO).async {
-        iconPack.getIcon(entry, 0)?.toSafeBitmap()?.asImageBitmap() ?: emptyImageBitmap
-      }
+    load(packIconKey(entry, iconPack)) {
+      iconPack.getIcon(entry, 0)?.toSafeBitmap()?.asImageBitmap() ?: emptyImageBitmap
     }
 
   private var themeSig: ThemeSig? = currentThemeSig(context)
@@ -123,7 +148,11 @@ class IconCache(private val context: Application, factor: Int = 4) : ComponentCa
   }
 
   fun clear() {
-    bitmapCache.evictAll()
+    synchronized(taskMap) {
+      generation.incrementAndGet()
+      bitmapCache.evictAll()
+      taskMap.clear()
+    }
   }
 }
 

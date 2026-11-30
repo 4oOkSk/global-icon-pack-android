@@ -2,6 +2,7 @@ package com.richardluo.globalIconPack.ui
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
@@ -27,7 +28,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
@@ -61,8 +61,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -88,6 +90,7 @@ import com.richardluo.globalIconPack.MODE_SHARE
 import com.richardluo.globalIconPack.Pref
 import com.richardluo.globalIconPack.R
 import com.richardluo.globalIconPack.get
+import com.richardluo.globalIconPack.iconPack.source.ShareSource
 import com.richardluo.globalIconPack.ui.components.ClearIconButton
 import com.richardluo.globalIconPack.ui.components.IconButtonStyle
 import com.richardluo.globalIconPack.ui.components.IconButtonWithTooltip
@@ -116,13 +119,19 @@ import com.richardluo.globalIconPack.ui.components.toShape
 import com.richardluo.globalIconPack.ui.repo.IconPackApps
 import com.richardluo.globalIconPack.utils.DrawablePainter
 import com.richardluo.globalIconPack.utils.PathDrawable
-import com.richardluo.globalIconPack.utils.isAppGrantedRoot
 import com.richardluo.globalIconPack.utils.runCatchingToastOnMain
+import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import me.zhanghai.compose.preference.LocalPreferenceFlow
 import me.zhanghai.compose.preference.LocalPreferenceTheme
 import me.zhanghai.compose.preference.Preference
 import me.zhanghai.compose.preference.ProvidePreferenceLocals
 
 object MainPreference {
+  private val defaultSharePath = Regex(
+    "/data/(?:misc|mieć)/com\\.\u200B?richardluo\\.\u200B?globalIconPack(?:/iconPack\\.db)?"
+  )
 
   @Composable
   private fun Modifier.topPreference(interactionSource: InteractionSource) =
@@ -154,11 +163,22 @@ object MainPreference {
 
     LazyColumn(modifier = modifier, contentPadding = contentPadding) {
       item(key = "rootStatus", contentType = "RootStatusPreference") {
-        var rooted by remember { mutableStateOf(isAppGrantedRoot()) }
+        var rooted by remember { mutableStateOf(Shell.isAppGrantedRoot() == true) }
+        var refresh by remember { mutableIntStateOf(0) }
         val interactionSource = remember { MutableInteractionSource() }
 
         fun refreshRoot() {
-          rooted = isAppGrantedRoot()
+          refresh++
+        }
+
+        LaunchedEffect(refresh) {
+          val forceRefresh = refresh > 0
+          rooted = withContext(Dispatchers.IO) {
+            runCatching {
+              if (forceRefresh) Shell.getCachedShell()?.takeUnless { it.isRoot }?.close()
+              Shell.getShell().isRoot
+            }.getOrDefault(false)
+          }
         }
 
         Crossfade(rooted) {
@@ -230,7 +250,7 @@ object MainPreference {
         defaultValue = Pref.MODE.def,
         values = listOf(MODE_SHARE, MODE_PROVIDER, MODE_LOCAL),
         title = { TwoLineText(modeToTitle(context, it)) },
-        summary = { TwoLineText(modeToSummary(context, it)) },
+        summary = { Text(modeToSummary(context, it)) },
       ) { pos, value, currentValue, onClick ->
         ModeItem(pos, value, value == currentValue, onClick)
       }
@@ -287,8 +307,15 @@ object MainPreference {
         icon = { Icon(Icons.Outlined.Notifications, Pref.NOTIFICATION_ICONS.key) },
         key = Pref.NOTIFICATION_ICONS.key,
         defaultValue = Pref.NOTIFICATION_ICONS.def,
+        enabled = { it.get(Pref.ICON_PACK).isNotEmpty() },
         title = { TwoLineText(stringResource(R.string.general_notificationIcons)) },
-        summary = { TwoLineText(stringResource(R.string.general_notificationIcons_summary)) },
+        summary = {
+          val pref by LocalPreferenceFlow.current.collectAsState()
+          val summary = if (pref.get(Pref.ICON_PACK).isEmpty()) {
+            "${stringResource(R.string.general_iconPack)} · ${stringResource(R.string.common_empty)}"
+          } else stringResource(R.string.general_notificationIcons_summary)
+          TwoLineText(summary)
+        },
       )
     }
   }
@@ -371,8 +398,8 @@ object MainPreference {
       valueRange = 0.1f..1.5f,
       valueSteps = 13,
       title = { TwoLineText(stringResource(R.string.iconPack_nonAdaptiveScale)) },
-      summary = { OneLineText("%.2f".format(it)) },
-      valueToText = { "%.2f".format(it) },
+      summary = { OneLineText(formatScale(it)) },
+      valueToText = ::formatScale,
     )
     mySwitchPreference(
       modifier = { Modifier.bottomPreference(it) },
@@ -402,8 +429,8 @@ object MainPreference {
       valueRange = 0.1f..1.5f,
       valueSteps = 13,
       title = { TwoLineText(stringResource(R.string.iconPack_iconPackScale)) },
-      summary = { OneLineText("%.2f".format(it)) },
-      valueToText = { "%.2f".format(it) },
+      summary = { OneLineText(formatScale(it)) },
+      valueToText = ::formatScale,
     )
     dialogPreference(
       modifier = { Modifier.middlePreference(it) },
@@ -547,6 +574,7 @@ object MainPreference {
 
   @Composable
   fun Pixel(modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(0.dp)) {
+    val context = LocalContext.current
     LazyColumn(modifier = modifier, contentPadding = contentPadding) {
       dialogPreference(
         modifier = { Modifier.topPreference(it) },
@@ -564,7 +592,6 @@ object MainPreference {
       ) { state, dismiss ->
         TextFieldDialogContent(
           initValue = state.value,
-          lineLimits = TextFieldLineLimits.MultiLine(2),
           onCancel = dismiss,
           trailingIcon = {
             IconButtonWithTooltip(Icons.Outlined.Restore, "Restore", IconButtonStyle.None) {
@@ -572,8 +599,13 @@ object MainPreference {
             }
           },
         ) {
-          state.value = it.toString()
-          dismiss()
+          val packageName = it.toString()
+          if (isAndroidPackageName(packageName)) {
+            state.value = packageName
+            dismiss()
+          } else {
+            Toast.makeText(context, "Invalid launcher package name.", Toast.LENGTH_LONG).show()
+          }
         }
       }
       mySwitchPreference(
@@ -664,7 +696,12 @@ object MainPreference {
 
   fun modeToSummary(context: Context, mode: String) =
     when (mode) {
-      MODE_SHARE -> context.getString(R.string.general_mode_shareMode_summary)
+      MODE_SHARE -> {
+        val summary = context.getString(R.string.general_mode_shareMode_summary)
+        if (defaultSharePath.containsMatchIn(summary)) {
+          summary.replace(defaultSharePath, ShareSource.DATABASE_PATH)
+        } else "$summary\n${ShareSource.DATABASE_PATH}"
+      }
       MODE_PROVIDER -> context.getString(R.string.general_mode_providerMode_summary)
       MODE_LOCAL -> context.getString(R.string.general_mode_localMode_summary)
       else -> mode

@@ -1,6 +1,7 @@
 package com.richardluo.globalIconPack.ui
 
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -44,6 +45,8 @@ import androidx.compose.material3.ToggleFloatingActionButtonDefaults.animateIcon
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,16 +77,20 @@ import com.richardluo.globalIconPack.ui.components.appFilterHeight
 import com.richardluo.globalIconPack.ui.components.clearFocusOnScroll
 import com.richardluo.globalIconPack.ui.components.fabHeight
 import com.richardluo.globalIconPack.ui.components.fabsBottomSpacing
+import com.richardluo.globalIconPack.ui.model.to
+import com.richardluo.globalIconPack.ui.repo.Apps
 import com.richardluo.globalIconPack.ui.state.rememberAutoFillState
 import com.richardluo.globalIconPack.ui.viewModel.IconVariantVM
 import com.richardluo.globalIconPack.utils.consumable
 import com.richardluo.globalIconPack.utils.getValue
+import com.richardluo.globalIconPack.utils.Logger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlin.time.Duration.Companion.milliseconds
 
 @Serializable private object IconVariantActivityNavKey : NavKey
+@Serializable private data class IconVariantDetailNavKey(val packageName: String) : NavKey
 
 class IconVariantActivity : ComponentActivity() {
   private val vm: IconVariantVM by viewModels()
@@ -92,8 +99,10 @@ class IconVariantActivity : ComponentActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
 
-    runCatching { vm.iconPack }
+    runCatching { check(vm.iconPack.isAvailable) { "Unavailable icon pack (${vm.pack})." } }
       .onFailure {
+        Logger.logE(it)
+        Toast.makeText(this, it.toString(), Toast.LENGTH_LONG).show()
         finish()
         return
       }
@@ -102,8 +111,24 @@ class IconVariantActivity : ComponentActivity() {
       SampleTheme {
         AnimatedNavHost(IconVariantActivityNavKey) {
           entry(IconVariantActivityNavKey) { Screen() }
+          entry<IconVariantDetailNavKey> { Detail(it) }
           entry<AppIconListPageNavKey> { AppIconListPage(vm, it.icon) }
         }
+      }
+    }
+  }
+
+  @Composable
+  private fun Detail(route: IconVariantDetailNavKey) {
+    val backStack = LocalBackStack.current
+    val apps by Apps.flow.collectAsState(null)
+    AnimatedLoadingCircle(apps) { groups ->
+      val app = remember(groups, route) {
+        groups.asSequence().flatten().firstOrNull { it.componentName.packageName == route.packageName }
+      }
+      if (app != null) AppIconListPage(vm, app to null)
+      else LaunchedEffect(backStack, route) {
+        if (backStack?.lastOrNull() == route) backStack.removeLastOrNull()
       }
     }
   }
@@ -180,7 +205,7 @@ class IconVariantActivity : ComponentActivity() {
         }
       },
     ) { contentPadding ->
-      val backStack = LocalBackStack.current!!
+      val backStack = LocalBackStack.current
       val consumablePadding =
         contentPadding.consumable().apply { bottom += fabsBottomSpacing + fabHeight }
       val appFilterVPadding = 4.dp
@@ -198,10 +223,12 @@ class IconVariantActivity : ComponentActivity() {
               val (info, entry) = it
               AppIcon(
                 info.label,
-                imageHolder = remember(entry?.entry?.name) { vm.getImageHolder(it) },
+                imageHolder = remember(entry?.pack?.pack, entry?.entry?.type, entry?.entry?.name) {
+                  vm.getImageHolder(it)
+                },
                 shareKey = info.componentName.packageName,
               ) {
-                backStack.add(AppIconListPageNavKey(it))
+                backStack?.add(IconVariantDetailNavKey(info.componentName.packageName))
               }
             }
           }

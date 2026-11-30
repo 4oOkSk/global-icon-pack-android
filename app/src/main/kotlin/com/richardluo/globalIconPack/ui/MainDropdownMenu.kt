@@ -16,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -35,7 +34,10 @@ import com.richardluo.globalIconPack.utils.Logger.TAG
 import com.richardluo.globalIconPack.utils.WorldPreference
 import com.richardluo.globalIconPack.utils.msg
 import com.topjohnwu.superuser.Shell
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MainDropdownMenu(snackbarState: SnackbarHostState) {
@@ -44,37 +46,31 @@ fun MainDropdownMenu(snackbarState: SnackbarHostState) {
   var expand by rememberSaveable { mutableStateOf(false) }
 
   val res = LocalResources.current
-  val onShellResult = remember {
-    Shell.ResultCallback { result ->
-      scope.launch {
-        if (result.isSuccess)
-          snackbarState.showSnackbar(
-            CustomSnackbarVisuals(
-              SnackbarType.Success,
-              res.getString(R.string.mainMenu_info_restarted),
-              withDismissAction = true,
-              duration = SnackbarDuration.Long,
-            )
-          )
-        else {
-          val error = result.msg
-          Log.e(TAG, error)
-          snackbarState.showSnackbar(
-            CustomSnackbarVisuals(
-              SnackbarType.Error,
-              error,
-              withDismissAction = true,
-              duration = SnackbarDuration.Long,
-            )
-          )
-        }
-      }
-    }
+  suspend fun showResult(error: String?) {
+    if (error != null) Log.e(TAG, error)
+    snackbarState.showSnackbar(
+      CustomSnackbarVisuals(
+        if (error == null) SnackbarType.Success else SnackbarType.Error,
+        error ?: res.getString(R.string.mainMenu_info_restarted),
+        withDismissAction = true,
+        duration = SnackbarDuration.Long,
+      )
+    )
   }
 
-  fun runCommand(vararg cmd: String) {
-    Shell.cmd("set -e", *cmd).submit(onShellResult)
+  fun runCommands(action: () -> String?) {
     expand = false
+    scope.launch {
+      val error = withContext(Dispatchers.IO) {
+        try {
+          action()
+        } catch (e: Exception) {
+          Log.e(TAG, "Restart failed", e)
+          e.toString()
+        }
+      }
+      showResult(error)
+    }
   }
 
   IconButtonWithTooltip(Icons.Outlined.MoreVert, stringResource(R.string.common_moreOptions)) {
@@ -84,26 +80,59 @@ fun MainDropdownMenu(snackbarState: SnackbarHostState) {
     DropdownMenuItem(
       leadingIcon = {},
       text = { Text(stringResource(R.string.mainMenu_restartSystemUI)) },
-      onClick = { runCommand("killall com.android.systemui") },
+      onClick = {
+        runCommands {
+          Shell.cmd("killall ${shellQuote("com.android.systemui")}").exec()
+            .takeUnless { it.isSuccess }?.msg
+        }
+      },
     )
     DropdownMenuItem(
       leadingIcon = {},
       text = { Text(stringResource(R.string.mainMenu_restartLauncher)) },
       onClick = {
-        val launcher = WorldPreference.getInApp().get(Pref.PIXEL_LAUNCHER_PACKAGE)
-        runCommand("rm -f /data/data/$launcher/databases/app_icons.db && am force-stop $launcher")
+        runCommands {
+          val launcher = WorldPreference.getInApp().get(Pref.PIXEL_LAUNCHER_PACKAGE)
+          if (!isAndroidPackageName(launcher)) {
+            return@runCommands "Invalid launcher package name."
+          }
+          val userDataRoot = context.dataDir.parentFile
+            ?: return@runCommands "Unable to resolve user data directory."
+          val appDir = File(userDataRoot, launcher).path
+          val dbDir = "$appDir/databases"
+          val files = sqliteFiles("$dbDir/app_icons.db")
+            .joinToString(" ", transform = ::shellQuote)
+          Shell.cmd(
+            "am force-stop ${shellQuote(launcher)} && " +
+              "test ! -L ${shellQuote(appDir)} && test ! -L ${shellQuote(dbDir)} && rm -f $files"
+          ).exec()
+            .takeUnless { it.isSuccess }?.msg
+        }
       },
     )
     DropdownMenuItem(
       leadingIcon = {},
       text = { Text(stringResource(R.string.mainMenu_restartOthers)) },
       onClick = {
-        runCommand(
-          "am force-stop com.android.settings",
-          "am force-stop com.google.android.settings.intelligence",
-          "am force-stop com.android.intentresolver",
-          "am force-stop com.android.permissioncontroller",
-        )
+        runCommands {
+          val failures = listOf(
+            "com.android.settings",
+            "com.google.android.settings.intelligence",
+            "com.android.intentresolver",
+            "com.android.permissioncontroller",
+          ).mapNotNull { target ->
+            try {
+              val pkg = shellQuote(target)
+              val result = Shell.cmd(
+                "if pm path $pkg | grep -q '^package:'; then am force-stop $pkg; fi"
+              ).exec()
+              if (result.isSuccess) null else "$target (${result.msg})"
+            } catch (e: Exception) {
+              "$target ($e)"
+            }
+          }
+          failures.takeIf { it.isNotEmpty() }?.joinToString("\n")
+        }
       },
     )
     HorizontalDivider()

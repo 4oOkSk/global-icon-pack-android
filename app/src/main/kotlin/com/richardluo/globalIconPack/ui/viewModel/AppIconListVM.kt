@@ -78,7 +78,10 @@ class AppIconListVM(context: Application, iconsHolder: IconsHolder, appIcon: App
       }
         .getOrNull { Log.e(TAG, "", it) }
         ?.activities
-        ?.map { ActivityCompInfo(context, it) } ?: emptyList()
+        ?.mapNotNull { info ->
+          runCatching { ActivityCompInfo(context, info) }
+            .getOrNull { Log.e(TAG, "Unable to load activity ${info.name}", it) }
+        } ?: emptyList()
     }
 
   val shortcutIcons =
@@ -101,7 +104,10 @@ class AppIconListVM(context: Application, iconsHolder: IconsHolder, appIcon: App
             )
         }
         .getOrNull()
-        ?.map { info -> ShortcutCompInfo(info) } ?: listOf()
+        ?.mapNotNull { info ->
+          runCatching { ShortcutCompInfo(info) }
+            .getOrNull { Log.e(TAG, "Unable to load shortcut ${info.id}", it) }
+        } ?: emptyList()
     }
 
   private fun createFilteredIconsFlow(

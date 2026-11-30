@@ -140,7 +140,7 @@ fun AutoFillDialog(vm: AutoFillState = rememberAutoFillState(), onOk: (List<Stri
           vm.dialog.value = false
         },
         DialogButton(stringResource(android.R.string.ok), ButtonType.Filled) {
-          onOk(vm.packs)
+          onOk(vm.packs.toList())
           vm.dialog.value = false
         },
       )
@@ -149,7 +149,7 @@ fun AutoFillDialog(vm: AutoFillState = rememberAutoFillState(), onOk: (List<Stri
     LazyListDialog(
       addPackDialog,
       { OneLineText(stringResource(R.string.autoFill_add)) },
-      remember { derivedStateOf { (apps - vm.packs - vm.basePack).toList() } }.value,
+      remember(apps, vm) { derivedStateOf { (apps - vm.packs - vm.basePack).toList() } }.value,
     ) { pos, (pack, app), dismiss ->
       IconPackItem(pack, app, false, pos.toShape()) {
         vm.addPack(pack)

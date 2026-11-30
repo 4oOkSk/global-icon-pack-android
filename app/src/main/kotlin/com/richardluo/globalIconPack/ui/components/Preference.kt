@@ -1,5 +1,6 @@
 package com.richardluo.globalIconPack.ui.components
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,8 +36,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
+import com.richardluo.globalIconPack.ui.formatScale
+import com.richardluo.globalIconPack.ui.parseScale
 import com.richardluo.globalIconPack.utils.consumable
 import com.richardluo.globalIconPack.utils.getValue
 import me.zhanghai.compose.preference.LocalPreferenceFlow
@@ -248,8 +252,8 @@ inline fun LazyListScope.mySliderPreference(
   crossinline enabled: (Preferences) -> Boolean = { true },
   noinline icon: @Composable ((Float) -> Unit)? = null,
   noinline summary: @Composable ((Float) -> Unit)? = null,
-  noinline valueToText: (Float) -> String = { it.toString() },
-  noinline textToValue: (String) -> Float = { it.toFloat() },
+  noinline valueToText: ((Float) -> String)? = null,
+  noinline textToValue: ((String) -> Float?)? = null,
 ) {
   item(key = key, contentType = "MySliderPreference") {
     val state = rememberState()
@@ -266,6 +270,7 @@ inline fun LazyListScope.mySliderPreference(
       enabled = !LocalPreferenceLock.current && enabled(LocalPreferenceFlow.current.getValue()),
       icon = icon?.let { { it(sliderValue) } },
       summary = summary?.let { { it(sliderValue) } },
+      valueRange = valueRange,
       valueToText = valueToText,
       textToValue = textToValue,
     )
@@ -283,10 +288,13 @@ fun MySliderPreference(
   enabled: Boolean = true,
   icon: @Composable (() -> Unit)? = null,
   summary: @Composable (() -> Unit)? = null,
-  valueToText: (Float) -> String = { it.toString() },
-  textToValue: (String) -> Float = { it.toFloat() },
+  valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+  valueToText: ((Float) -> String)? = null,
+  textToValue: ((String) -> Float?)? = null,
 ) {
   val dialogState = remember { mutableStateOf(false) }
+  val formatValue = valueToText ?: ::formatScale
+  val context = LocalContext.current
 
   Preference(
     title = title,
@@ -309,7 +317,7 @@ fun MySliderPreference(
           interactionSource = interactionSource,
           thumb = {
             Label(
-              label = { PlainTooltip(content = { Text(valueToText(state.value)) }) },
+              label = { PlainTooltip(content = { Text(formatValue(state.value)) }) },
               interactionSource = interactionSource,
               content =
                 @Composable {
@@ -326,15 +334,24 @@ fun MySliderPreference(
     },
   )
 
-  TextFieldDialog(
-    dialogState,
-    title = title,
-    initValue = valueToText(state.value),
-    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-  ) {
-    val value = textToValue(it.toString())
-    onValueChange(value)
-    state.value = value
+  CustomDialog(dialogState, title = title) {
+    TextFieldDialogContent(
+      initValue = formatValue(state.value),
+      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+      onCancel = { dialogState.value = false },
+    ) { input ->
+      val value = if (textToValue == null) parseScale(input.toString(), valueRange)
+      else runCatching { textToValue(input.toString()) }.getOrNull()
+        ?.takeIf { it.isFinite() && it in valueRange }
+      if (value == null) {
+        val range = "${formatValue(valueRange.start)}–${formatValue(valueRange.endInclusive)}"
+        Toast.makeText(context, "Enter a number between $range.", Toast.LENGTH_LONG).show()
+      } else {
+        onValueChange(value)
+        state.value = value
+        dialogState.value = false
+      }
+    }
   }
 }
 
