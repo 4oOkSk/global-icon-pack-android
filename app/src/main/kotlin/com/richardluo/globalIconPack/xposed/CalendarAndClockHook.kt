@@ -18,6 +18,7 @@ import android.os.UserManager
 import com.richardluo.globalIconPack.iconPack.getSC
 import com.richardluo.globalIconPack.iconPack.model.IconEntry
 import com.richardluo.globalIconPack.iconPack.source.getComponentName
+import com.richardluo.globalIconPack.utils.Logger.log
 import com.richardluo.globalIconPack.utils.TryHookScope
 import com.richardluo.globalIconPack.utils.allMethods
 import com.richardluo.globalIconPack.utils.asType
@@ -38,10 +39,12 @@ import com.richardluo.globalIconPack.xposed.ReplaceIcon.Companion.SC_DEFAULT
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface
 import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
 
 class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
-  private val calendars = mutableSetOf<String>()
-  private val clocks = mutableSetOf<String>()
+  private val calendars = ConcurrentHashMap.newKeySet<String>()
+  private val clocks = ConcurrentHashMap.newKeySet<String>()
+  private val calendarState = CalendarState { log("Unsupported launcher calendar state: ${it.name}") }
 
   context(xposed: XposedInterface)
   override fun onHookPixelLauncher(param: XposedModuleInterface.PackageReadyParam) {
@@ -105,6 +108,7 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
       .method("accept")
       ?.hookCompat {
         before {
+          if (calendars.isEmpty() && clocks.isEmpty()) return@before
           val iconChangeTracker = iconChangeTrackerF.get(thisObject) ?: return@before
           val changes = changesF.get(iconChangeTracker) ?: return@before
           val userCache = userCacheF.get(iconChangeTracker) ?: return@before
@@ -117,6 +121,7 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
             }
             ACTION_DATE_CHANGED,
             ACTION_TIME_CHANGED -> {
+              if (calendars.isEmpty()) return@before
               changeCalendarIcon(changes, userCache)
               result = null
             }
@@ -148,8 +153,10 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
 
     iconChangeReceiver
       .allMethods("onReceive")
+      .filter { it.parameterTypes.toList() == listOf(Context::class.java, Intent::class.java) }
       .hookCompat {
         before {
+          if (calendars.isEmpty() && clocks.isEmpty()) return@before
           val context = args[0] as? Context ?: return@before
           val intent = args[1] as? Intent ?: return@before
           val mCallback = mCallbackF.get(thisObject) ?: return@before
@@ -161,6 +168,7 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
             }
             ACTION_DATE_CHANGED,
             ACTION_TIME_CHANGED -> {
+              if (calendars.isEmpty()) return@before
               changeCalendarIcon(context, mCallback)
               result = null
             }
@@ -176,19 +184,24 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
 
     // Collect calendar and clock packages
     fun XposedInterface.Chain.collectCCHook(pi: PackageItemInfo?, density: Int?): Drawable? {
-      val pi = pi ?: return proceed<Drawable>()
-      val sc = getSC() ?: return proceed<Drawable>()
-      val packageName = pi.packageName
+      val provider = thisObject ?: return proceed<Drawable>()
+      val packageName = pi?.packageName
+      val sc = packageName?.let { getSC() }
+      if (pi == null || packageName == null || sc == null) {
+        return if (mClock == null) proceed<Drawable>() else synchronized(provider) { proceed<Drawable>() }
+      }
       val entry =
         if (pi.icon.isHighByte(IN_SC)) sc.getIconEntry(pi.icon.withHighByte(SC_DEFAULT)) else null
 
       if (entry == null) {
-        // Not in icon pack, update the original package
-        when (packageName) {
-          mCalendar?.getAs<ComponentName>(thisObject)?.packageName -> calendars.add(packageName)
-          mClock?.getAs<ComponentName>(thisObject)?.packageName -> clocks.add(packageName)
+        // The native call can read mClock while another request temporarily sets it.
+        return synchronized(provider) {
+          when (packageName) {
+            mCalendar?.getAs<ComponentName>(provider)?.packageName -> calendars.add(packageName)
+            mClock?.getAs<ComponentName>(provider)?.packageName -> clocks.add(packageName)
+          }
+          proceed<Drawable>()
         }
-        return proceed() as Drawable?
       }
 
       when (entry.type) {
@@ -197,15 +210,16 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
           clocks.add(packageName)
           // https://cs.android.com/android/platform/superproject/+/android-latest-release:frameworks/libs/systemui/iconloaderlib/src/com/android/launcher3/icons/ClockDrawableWrapper.kt;l=45?q=ClockDrawableWrapper&sq=
           // Run the ClockDrawableWrapper.forPackage() logic
-          val oldClock = mClock?.getAs<ComponentName>(thisObject)
-          return try {
-            mClock?.set(thisObject, getComponentName(packageName))
-            proceed<Drawable>()?.let {
-              if (clockUseFallbackMask) sc.maskIconFrom(it) else it
+          val clock = synchronized(provider) {
+            val oldClock = mClock?.getAs<ComponentName>(provider)
+            try {
+              mClock?.set(provider, getComponentName(packageName))
+              proceed<Drawable>()
+            } finally {
+              mClock?.set(provider, oldClock)
             }
-          } finally {
-            mClock?.set(thisObject, oldClock)
           }
+          return clock?.let { if (clockUseFallbackMask) sc.maskIconFrom(it) else it }
         }
         else -> {}
       }
@@ -265,7 +279,7 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
                 if (!calendars.contains(info.packageName)) return@after
                 val dayOffset = Calendar.getInstance().get(Calendar.DAY_OF_MONTH) - 1
                 val originalResult = result ?: return@after
-                result = calendarStateWithDay(originalResult, dayOffset)
+                result = calendarState.withDay(originalResult, dayOffset)
               }
             }
             .registerToScopeOrFail()

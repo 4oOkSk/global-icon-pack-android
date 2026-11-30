@@ -1,5 +1,6 @@
 package com.richardluo.globalIconPack.xposed
 
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.View
 import com.richardluo.globalIconPack.reflect.BaseIconFactory
@@ -44,9 +45,9 @@ class NoShadow : Hook {
         // Android 16 qpr2
         val iconOptions = BaseIconFactory.getIconOptionsClass(param) ?: return@tryDo fail()
         val addShadowsF = iconOptions.field("addShadows") ?: return@tryDo fail()
-        BaseIconFactory.getClass(param)
-          ?.allMethods("createBadgedIconBitmap")
-          ?.hookCompat { before { addShadowsF.set(args[1], false) } }
+        if (addShadowsF.type != Boolean::class.javaPrimitiveType) return@tryDo fail()
+        BaseIconFactory.getCreateBadgedIconBitmapMethods(param)
+          .hookCompat { before { args[1]?.let { addShadowsF.set(it, false) } } }
           .registerToScopeOrFail()
       }
 
@@ -55,12 +56,17 @@ class NoShadow : Hook {
           tryDo {
             classOf("android.util.LauncherIcons", param)
               ?.allMethods("wrapIconDrawableWithShadow")
+              ?.filter {
+                it.returnType == Drawable::class.java &&
+                  it.parameterTypes.toList() == listOf(Drawable::class.java)
+              }
               ?.hook { args[0] }
               .registerToScopeOrFail()
           }
           tryDo {
             classOf("com.android.launcher3.Flags", param)
               ?.allMethods("enableLauncherIconShapes")
+              ?.filter { it.parameterCount == 0 && it.returnType == Boolean::class.javaPrimitiveType }
               ?.hook { false }
               .registerToScopeOrFail()
           }

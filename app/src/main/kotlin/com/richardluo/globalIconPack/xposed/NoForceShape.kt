@@ -1,5 +1,6 @@
 package com.richardluo.globalIconPack.xposed
 
+import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -79,11 +80,13 @@ class NoForceShape(private val drawWholeIconForTransparentBackgroundInSplashScre
     val getDominantColorM =
       colorTester.declaredMethods
         .firstOrNull {
-          it.parameterCount == 0 && (it.name == "getDominateColor" || it.name == "getDominantColor")
+          it.parameterCount == 0 && it.returnType == Int::class.javaPrimitiveType &&
+            (it.name == "getDominateColor" || it.name == "getDominantColor")
         }
         ?.apply { isAccessible = true } ?: return fail()
     colorTester
       .allMethods("isComplexColor")
+      .filter { it.parameterCount == 0 && it.returnType == Boolean::class.javaPrimitiveType }
       .deoptimize()
       .hookCompat {
         after {
@@ -100,6 +103,12 @@ class NoForceShape(private val drawWholeIconForTransparentBackgroundInSplashScre
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return
     classOf("com.android.settings.Utils", param)
       ?.allMethods("getAdaptiveIcon")
+      ?.filter {
+        val types = it.parameterTypes.toList()
+        val prefix = listOf(Context::class.java, Drawable::class.java)
+        Drawable::class.java.isAssignableFrom(it.returnType) &&
+          (types == prefix || types == prefix + Int::class.javaPrimitiveType)
+      }
       ?.deoptimize()
       ?.hookCompat {
         before {

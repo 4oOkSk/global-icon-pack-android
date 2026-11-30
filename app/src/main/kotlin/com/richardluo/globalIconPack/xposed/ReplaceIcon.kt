@@ -26,6 +26,8 @@ import android.os.Parcel
 import android.os.Parcelable
 import androidx.core.graphics.drawable.toDrawable
 import com.richardluo.globalIconPack.iconPack.getSC
+import com.richardluo.globalIconPack.iconPack.source.LookupResult
+import com.richardluo.globalIconPack.iconPack.source.LookupStatus
 import com.richardluo.globalIconPack.iconPack.source.Source
 import com.richardluo.globalIconPack.iconPack.source.getComponentName
 import com.richardluo.globalIconPack.reflect.ApplicationPackageManager
@@ -88,13 +90,19 @@ class ReplaceIcon(
 
       if (forceActivityIconForTask) getIconM.hook { null }
       else {
-        val tdBitmapSet = Collections.newSetFromMap<Bitmap>(WeakHashMap())
+        val tdBitmapSet = Collections.synchronizedSet(Collections.newSetFromMap<Bitmap>(WeakHashMap()))
         getIconM.hookCompat {
           after {
             tdBitmapSet.add(result.asType() ?: return@after)
           }
         }
-        taskIconCache.allMethods("getBitmapInfo").hookCompat {
+        taskIconCache.allMethods("getBitmapInfo").filter {
+          it.returnType.name == "com.android.launcher3.icons.BitmapInfo" &&
+            it.parameterTypes.toList() == listOf(
+              Drawable::class.java, Int::class.javaPrimitiveType, Int::class.javaPrimitiveType,
+              Boolean::class.javaPrimitiveType,
+            )
+        }.hookCompat {
           before {
             val drawable = args[0].asType<BitmapDrawable>() ?: return@before
             if (tdBitmapSet.contains(drawable.bitmap)) {
@@ -114,10 +122,11 @@ class ReplaceIcon(
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return@runSafe
       val iconOptions = BaseIconFactory.getIconOptionsClass(param) ?: return@runSafe
       val drawFullBleedF = iconOptions.field("drawFullBleed") ?: return@runSafe
-      BaseIconFactory.getClass(param)?.allMethods("createBadgedIconBitmap")?.hookCompat {
+      if (drawFullBleedF.type != Boolean::class.javaPrimitiveType) return@runSafe
+      BaseIconFactory.getCreateBadgedIconBitmapMethods(param).hookCompat {
         before {
           args[0].asType<UnClipAdaptiveIconDrawable>() ?: return@before
-          drawFullBleedF.set(args[1], false)
+          args[1]?.let { drawFullBleedF.set(it, false) }
         }
       }
     }
@@ -177,18 +186,21 @@ class ReplaceIcon(
     // Since API 37 ApplicationPackageManager resolves item icons through getDrawableInternal()
     // instead of Resources.getDrawableForDensity(), so the marked res id never reaches the hook
     // above and every icon outside the launcher falls back to sym_def_app_icon.
-    ApplicationPackageManager.clazz?.allMethods("getDrawableInternal")?.hookCompat {
+    ApplicationPackageManager.getDrawableInternalMethods.hookCompat {
       replaceMarkedIconHook(1, null)
     }
 
     // ArchivedAppIcon
-    ApplicationPackageManager.clazz?.allMethods("getArchivedAppIcon")?.hookCompat {
+    ApplicationPackageManager.clazz?.allMethods("getArchivedAppIcon")?.filter {
+      it.returnType == Drawable::class.java && it.parameterTypes.toList() == listOf(String::class.java)
+    }?.hookCompat {
       before {
         val packageName = args[0] as? String ?: return@before
         val sc = getSC() ?: return@before
-        result =
-          sc.getIconEntry(getComponentName(packageName))?.let { sc.getIcon(it, 0) }
-            ?: proceed<Drawable?>()?.let { sc.genIconFrom(it) }
+        val lookup = sc.lookupId(getComponentName(packageName))
+        if (lookup.status == LookupStatus.DEFERRED) return@before
+        result = lookup.id?.let { sc.getIcon(it, 0) }
+          ?: proceed<Drawable?>()?.let { sc.genIconFrom(it) }
       }
     }
 
@@ -198,14 +210,18 @@ class ReplaceIcon(
 
     // Generate shortcut icon
     if (shortcut)
-      LauncherApps::class.java.allMethods("getShortcutIconDrawable").hookCompat {
+      LauncherApps::class.java.allMethods("getShortcutIconDrawable").filter {
+        it.returnType == Drawable::class.java &&
+          it.parameterTypes.toList() == listOf(ShortcutInfo::class.java, Int::class.javaPrimitiveType)
+      }.hookCompat {
         before {
           val shortcut = args[0] as? ShortcutInfo ?: return@before
           val density = args[1] as? Int ?: return@before
           val sc = getSC() ?: return@before
-          result =
-            sc.getIconEntry(getComponentName(shortcut))?.let { sc.getIcon(it, density) }
-              ?: proceed<Drawable?>()?.let { sc.genIconFrom(it) }
+          val lookup = sc.lookupId(getComponentName(shortcut))
+          if (lookup.status == LookupStatus.DEFERRED) return@before
+          result = lookup.id?.let { sc.getIcon(it, density) }
+            ?: proceed<Drawable?>()?.let { sc.genIconFrom(it) }
         }
       }
   }
@@ -217,8 +233,12 @@ class ReplaceIcon(
         runBlockReplaceIconResId {
           val info = thisObject as? PackageItemInfo ?: return@runBlockReplaceIconResId
           info.packageName ?: return@runBlockReplaceIconResId
+          if (info is ComponentInfo) {
+            val copied = args.firstOrNull() as? ComponentInfo
+            copied?.let(originalComponentIcons::get)?.let { originalComponentIcons[info] = it }
+          }
           val sc = getSC() ?: return@runBlockReplaceIconResId
-          replaceIconInItemInfo(info, sc.getId(getComponentName(info)), sc)
+          replaceIconInItemInfo(info, sc.lookupId(getComponentName(info)), sc)
           logD("Single replaced: ${info.packageName}/${info.name}")
         }
       }
@@ -250,13 +270,18 @@ class ReplaceIcon(
 
   context(xposed: XposedInterface)
   private fun hookBatchReplaceIcon() {
-    Parcel::class.java.allMethods("readTypedList").hookCompat {
+    Parcel::class.java.allMethods("readTypedList").filter {
+      it.returnType == Void.TYPE &&
+        it.parameterTypes.toList() == listOf(List::class.java, Parcelable.Creator::class.java)
+    }.hookCompat {
       batchReplaceIconHook(
         { args.getOrNull(1)?.let { batchReplacerMap[it] } },
         { args[0].asType() },
       )
     }
-    Parcel::class.java.allMethods("createTypedArray").hookCompat {
+    Parcel::class.java.allMethods("createTypedArray").filter {
+      it.returnType.isArray && it.parameterTypes.toList() == listOf(Parcelable.Creator::class.java)
+    }.hookCompat {
       batchReplaceIconHook(
         { args.getOrNull(0)?.let { batchReplacerMap[it] } },
         { result.asType<Array<Any?>>()?.asIterable() },
@@ -269,7 +294,9 @@ class ReplaceIcon(
   private fun hookPackageInfoCommonUtils() {
     val packageInfoCommonUtils =
       classOf("com.android.internal.pm.parsing.PackageInfoCommonUtils") ?: return
-    packageInfoCommonUtils.allMethods("generate").hookCompat {
+    packageInfoCommonUtils.allMethods("generate").filter {
+      it.returnType == PackageInfo::class.java
+    }.hookCompat {
       before {
         runBlockReplaceIconResId {
           result = proceed()
@@ -287,7 +314,7 @@ class ReplaceIcon(
           val info = result as? PackageItemInfo ?: return@runBlockReplaceIconResId
           info.packageName ?: return@runBlockReplaceIconResId
           val sc = getSC() ?: return@runBlockReplaceIconResId
-          replaceIconInItemInfo(info, sc.getId(getComponentName(info)), sc)
+          replaceIconInItemInfo(info, sc.lookupId(getComponentName(info)), sc)
           logD("Single replaced: ${info.packageName}/${info.name}")
         }
       }
@@ -295,15 +322,19 @@ class ReplaceIcon(
 
     packageInfoCommonUtils
       .allMethods("generateApplicationInfo")
+      .filter { it.returnType == ApplicationInfo::class.java }
       .hookCompat(HookBuilder::replaceIconHook)
     packageInfoCommonUtils
       .allMethods("generateActivityInfo")
+      .filter { it.returnType == ActivityInfo::class.java }
       .hookCompat(HookBuilder::replaceIconHook)
     packageInfoCommonUtils
       .allMethods("generateServiceInfo")
+      .filter { it.returnType == ServiceInfo::class.java }
       .hookCompat(HookBuilder::replaceIconHook)
     packageInfoCommonUtils
       .allMethods("generateProviderInfo")
+      .filter { it.returnType == ProviderInfo::class.java }
       .hookCompat(HookBuilder::replaceIconHook)
   }
 
@@ -336,7 +367,10 @@ class ReplaceIcon(
       }
     }
     // BaseParceledListSlice constructor will call ParceledListSlice.readParcelableCreator
-    parceledListSlice.allMethods("readParcelableCreator").hookCompat {
+    parceledListSlice.allMethods("readParcelableCreator").filter {
+      it.returnType == Parcelable.Creator::class.java &&
+        it.parameterTypes.toList() == listOf(Parcel::class.java, ClassLoader::class.java)
+    }.hookCompat {
       after {
         val curReplacer = batchReplacerMap[result] ?: return@after
         replacer.set(curReplacer)
@@ -345,8 +379,10 @@ class ReplaceIcon(
   }
 }
 
-private fun replaceIconInItemInfo(info: PackageItemInfo, id: Int?, sc: Source) {
-  // logD("Replace in ItemInfo: ${info.packageName}/${info.name}: $id")
+private val originalComponentIcons = Collections.synchronizedMap(WeakHashMap<ComponentInfo, Int>())
+
+private fun replaceIconInItemInfo(info: PackageItemInfo, lookup: LookupResult, sc: Source) {
+  if (lookup.status == LookupStatus.DEFERRED) return
 
   // Bypass quick settings tile icon
   if (
@@ -354,11 +390,17 @@ private fun replaceIconInItemInfo(info: PackageItemInfo, id: Int?, sc: Source) {
   )
     return
 
-  if (id != null) info.icon = id.withHighByte(IN_SC)
-  else if (info.icon.isHighByte(ANDROID_DEFAULT)) info.icon = info.icon.withHighByte(NOT_IN_SC)
+  val original = info.icon
+  val marked = markedIconId(original, lookup)
+  if (marked != original) {
+    if (info is ComponentInfo && !original.isHighByte(IN_SC) && !original.isHighByte(NOT_IN_SC)) {
+      originalComponentIcons[info] = original
+    }
+    info.icon = marked
+  }
 
   // Populate clock metadata
-  id?.let { sc.getIconEntry(it) }?.addExtraTo(info, info.icon)
+  lookup.id?.let { sc.getIconEntry(it) }?.addExtraTo(info, info.icon)
 }
 
 private typealias BatchReplacer = (seq: Sequence<Any?>, sc: Source) -> Unit
@@ -396,17 +438,32 @@ private inline fun HookBuilder.batchReplaceIconHook(
   }
 }
 
-private val iconResourceIdF by lazy { ResolveInfo::class.java.field("iconResourceId") }
+private val iconResourceIdF by lazy {
+  ResolveInfo::class.java.field("iconResourceId")?.takeIf { it.type == Int::class.javaPrimitiveType }
+}
 
 private fun replaceIconInResolveInfo(ri: ResolveInfo) {
-  val icon = ri.getComponentInfo()?.icon.takeIf { it != 0 } ?: return
+  val component = ri.getComponentInfo() ?: return
+  val icon = component.icon
+  if (!icon.isHighByte(IN_SC) && !icon.isHighByte(NOT_IN_SC)) return
+  val original = originalComponentIcons[component]
+    ?: if (icon.isHighByte(NOT_IN_SC)) icon.withHighByte(ANDROID_DEFAULT) else icon
+  val hasResolvePackage = ri.resolvePackageName != null
+  val resourceField = iconResourceIdF
+  if (hasResolvePackage && resourceField == null) return
+  val iconResourceId = resourceField?.getInt(ri) ?: 0
+  if (hasExplicitResolveIcon(hasResolvePackage, ri.icon, iconResourceId, original, icon)) return
+  if (!hasResolvePackage) resourceField?.setInt(ri, icon)
   ri.icon = icon
-  iconResourceIdF?.set(ri, icon)
 }
 
 private fun replaceIconInItemInfos(seq: Sequence<PackageItemInfo>, sc: Source) {
-  val ids = sc.getId(seq.map { getComponentName(it) }.toList())
-  seq.forEachIndexed { i, info -> replaceIconInItemInfo(info, ids.getOrNull(i), sc) }
+  val items = seq.filter { it.packageName != null }.toList()
+  if (items.isEmpty()) return
+  val lookups = sc.lookupIds(items.map { getComponentName(it) })
+  items.forEachIndexed { i, info ->
+    replaceIconInItemInfo(info, lookups.getOrNull(i) ?: LookupResult.Deferred, sc)
+  }
 }
 
 private fun ResolveInfo.getComponentInfo(): ComponentInfo? {
