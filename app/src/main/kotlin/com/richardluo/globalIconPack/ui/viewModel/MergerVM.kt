@@ -3,6 +3,7 @@ package com.richardluo.globalIconPack.ui.viewModel
 import android.app.Application
 import android.content.ComponentName
 import android.net.Uri
+import android.os.Bundle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -10,13 +11,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.core.os.BundleCompat
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
 import androidx.lifecycle.viewmodel.compose.saveable
 import com.richardluo.globalIconPack.R
 import com.richardluo.globalIconPack.iconPack.model.IconPackConfig
-import com.richardluo.globalIconPack.iconPack.model.defaultIconPackConfig
 import com.richardluo.globalIconPack.iconPack.source.isSamePackage
 import com.richardluo.globalIconPack.ui.components.ImageHolder
 import com.richardluo.globalIconPack.ui.model.AnyCompIcon
@@ -35,26 +36,27 @@ import com.richardluo.globalIconPack.utils.IconPackCreator.Progress
 import com.richardluo.globalIconPack.utils.Loadable
 import com.richardluo.globalIconPack.utils.MapPreferences
 import com.richardluo.globalIconPack.utils.SingletonManager.get
-import com.richardluo.globalIconPack.utils.map
+import com.richardluo.globalIconPack.utils.isValidIconPackPackageName
 import com.richardluo.globalIconPack.utils.mapSaver
-import com.richardluo.globalIconPack.utils.runCatchingToast
 import com.richardluo.globalIconPack.utils.toMutableStateMap
 import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combineTransform
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import me.zhanghai.compose.preference.Preferences
 
 @OptIn(SavedStateHandleSaveableApi::class)
@@ -68,30 +70,36 @@ class MergerVM(context: Application, savedStateHandle: SavedStateHandle) :
     private set
 
   var basePack
-    get() = baseIconPack?.pack
+    get() = baseIconPack?.takeIf { it.isAvailable }?.pack
     set(value) {
       if (baseIconPack?.pack == value) return
       changedIcons.clear()
-      if (value != null) baseIconPack = iconPackCache[value]
+      baseIconPack = value?.let { iconPackCache[it] }
     }
 
   override val currentIconPack
-    get() = baseIconPack
+    get() = baseIconPack?.takeIf { it.isAvailable }
 
-  var iconCacheToken by mutableLongStateOf(System.currentTimeMillis())
-  val optionsFlow = MutableStateFlow<Preferences>(MapPreferences())
+  var iconCacheToken by mutableLongStateOf(0)
+    private set
+
+  @Suppress("UNCHECKED_CAST")
+  private val restoredOptions = savedStateHandle.get<Bundle>(OPTIONS_STATE)?.let {
+    BundleCompat.getSerializable(it, "values", HashMap::class.java) as? HashMap<String, Any>
+  }
+  val optionsFlow = MutableStateFlow<Preferences>(MapPreferences(restoredOptions.orEmpty()))
+
   @OptIn(FlowPreview::class)
   private val iconPackConfigFlow =
     optionsFlow
-      .drop(1)
       .debounce(300L.milliseconds)
       .map { IconPackConfig(it) }
       .distinctUntilChanged()
       .onEach {
         fallbackIconCache.clear()
-        iconCacheToken = System.currentTimeMillis()
+        iconCacheToken++
       }
-      .stateIn(viewModelScope, SharingStarted.Eagerly, defaultIconPackConfig)
+      .stateIn(viewModelScope, SharingStarted.Eagerly, IconPackConfig(optionsFlow.value))
 
   private val changedIcons by
     savedStateHandle.saveable(saver = mapSaver { it.toMutableStateMap() }) {
@@ -101,11 +109,13 @@ class MergerVM(context: Application, savedStateHandle: SavedStateHandle) :
   override val updateFlow: Flow<*> = snapshotFlow { changedIcons.toMap() }
 
   private val icons =
-    combineTransform(snapshotFlow { baseIconPack }, Apps.flow, updateFlow) { iconPack, apps, _ ->
+    combineTransform(snapshotFlow { currentIconPack to changedIcons.toMap() }, Apps.flow) { (iconPack, changes), apps ->
         emit(null)
         emit(
-          if (iconPack == null) apps.map { emptyList() }
-          else apps.map { it.map { info -> CompIcon(info, getIconEntry(info.componentName)) } }
+          if (iconPack == null) Array(apps.size) { emptyList() }
+          else Array(apps.size) { index ->
+            apps[index].map { info -> CompIcon(info, getIconEntry(info.componentName, iconPack, changes)) }
+          }
         )
       }
       .flowOn(Dispatchers.Default)
@@ -115,6 +125,9 @@ class MergerVM(context: Application, savedStateHandle: SavedStateHandle) :
     createFilteredIconsFlow(icons).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
   init {
+    savedStateHandle.setSavedStateProvider(OPTIONS_STATE) {
+      Bundle().apply { putSerializable("values", HashMap(optionsFlow.value.asMap())) }
+    }
     fallbackIconCache.registerClearOnThemeChange()
   }
 
@@ -122,15 +135,21 @@ class MergerVM(context: Application, savedStateHandle: SavedStateHandle) :
     fallbackIconCache.unregisterClearOnThemeChange()
   }
 
-  private fun getIconEntry(cn: ComponentName): IconEntryWithPack? {
-    return if (changedIcons.containsKey(cn)) changedIcons[cn]
-    else {
-      val iconPack = baseIconPack ?: return null
-      iconPack.getIconEntry(cn)?.let { IconEntryWithPack(it, iconPack) }
-    }
+  private fun getIconEntry(
+    cn: ComponentName,
+    iconPack: IconPack?,
+    changes: Map<ComponentName, IconEntryWithPack?>,
+  ): IconEntryWithPack? = if (changes.containsKey(cn)) {
+    changes[cn]?.takeIf { it.pack.isAvailable }
+  } else {
+    iconPack?.let { pack -> pack.getIconEntry(cn)?.let { IconEntryWithPack(it, pack) } }
   }
 
-  override fun mapIconEntry(cnList: List<ComponentName>) = cnList.map(::getIconEntry)
+  override fun mapIconEntry(cnList: List<ComponentName>): List<IconEntryWithPack?> {
+    val base = currentIconPack
+    val changes = changedIcons.toMap()
+    return cnList.map { getIconEntry(it, base, changes) }
+  }
 
   override fun getImageHolder(compIcon: AnyCompIcon): ImageHolder =
     object : ImageHolder {
@@ -184,18 +203,30 @@ class MergerVM(context: Application, savedStateHandle: SavedStateHandle) :
   }
 
   fun autoFill(packs: List<String>) {
-    packs.ifEmpty {
-      return
-    }
+    val base = currentIconPack ?: return
+    if (packs.isEmpty()) return
+    val changes = changedIcons.toMap()
     launchLoading(viewModelScope) {
-      val iconPacks = packs.map { iconPackCache[it] }
-      icons.first()?.forEach { icons ->
-        icons.forEach { (info, entry) ->
-          if (entry != null) return@forEach
-          val cn = info.componentName
-          iconPacks.firstNotNullOfOrNull { iconPack ->
-            iconPack.getIconEntry(cn)?.also { changedIcons[cn] = IconEntryWithPack(it, iconPack) }
+      val additions = withContext(Dispatchers.Default) {
+        // The repository waits for an app snapshot instead of emitting the UI's loading null.
+        val apps = Apps.getAll()
+        val iconPacks = packs.map { iconPackCache[it] }.filter { it.isAvailable }
+        buildMap {
+          for (app in apps) {
+            ensureActive()
+            val cn = app.componentName
+            if (getIconEntry(cn, base, changes) != null) continue
+            val entry = iconPacks.firstNotNullOfOrNull { pack ->
+              pack.getIconEntry(cn)?.let { IconEntryWithPack(it, pack) }
+            }
+            if (entry != null) put(cn, entry)
           }
+        }
+      }
+      if (currentIconPack !== base) return@launchLoading
+      for ((cn, entry) in additions) {
+        if (changedIcons[cn] == changes[cn] && changedIcons.containsKey(cn) == changes.containsKey(cn)) {
+          changedIcons[cn] = entry
         }
       }
     }
@@ -206,50 +237,81 @@ class MergerVM(context: Application, savedStateHandle: SavedStateHandle) :
   var newPackPackage by savedStateHandle.saveable { mutableStateOf("com.dummy.iconPack") }
   var installedAppsOnly by savedStateHandle.saveable { mutableStateOf(true) }
 
-  var creatingApkProgress by mutableStateOf<Progress?>(null)
-    private set
+  val isNewPackNameValid: Boolean
+    get() = newPackName.isNotBlank()
 
-  fun createIconPack(uri: Uri, onSuccess: () -> Unit) {
-    val iconPack = baseIconPack ?: return
-    val newPackName = newPackName.ifEmpty {
-      return
-    }
-    val newPackPackage = newPackPackage.ifEmpty {
-      return
-    }
+  val isNewPackPackageValid: Boolean
+    get() = isValidIconPackPackageName(newPackPackage)
 
-    viewModelScope.launch(Dispatchers.Default) {
-      creatingApkProgress = Progress(info = "preparing")
-      runCatchingToast(
-        context,
-        {
-          if (it is IconPackCreator.FolderNotEmptyException)
-            context.getString(R.string.merger_error_needEmptyFolder)
-          else it.toString()
-        },
-      ) {
-        val packageNames = Apps.getAllWithShortcuts().toSet()
-        val newIcons =
-          iconPack.iconEntryMap
-            .filter { it.key.packageName in packageNames }
-            .mapValues { IconEntryWithPack(it.value, iconPack) } + changedIcons
+  val isExportFormValid: Boolean
+    get() = isNewPackNameValid && isNewPackPackageValid
 
-        IconPackCreator.createIconPack(
-          context,
-          uri,
-          newPackIcon,
-          newPackName,
-          newPackPackage,
-          iconPack,
-          newIcons,
-          installedAppsOnly,
-        ) {
-          creatingApkProgress = it
+  sealed interface ExportState {
+    data object Idle : ExportState
+
+    data class Writing(val progress: Progress) : ExportState
+
+    data object Success : ExportState
+
+    data class Failure(val message: String) : ExportState
+  }
+
+  private val mutableExportState = MutableStateFlow<ExportState>(ExportState.Idle)
+  val exportState = mutableExportState.asStateFlow()
+
+  fun dismissExportResult() {
+    if (mutableExportState.value !is ExportState.Writing) mutableExportState.value = ExportState.Idle
+  }
+
+  fun createIconPack(uri: Uri) {
+    val iconPack = currentIconPack ?: return
+    if (!isExportFormValid || mutableExportState.value is ExportState.Writing) return
+    val label = newPackName
+    val packageName = newPackPackage
+    val launcherIcon = newPackIcon
+    val installedOnly = installedAppsOnly
+    val overrides = changedIcons.toMap()
+    val fallbackConfig = IconPackConfig(optionsFlow.value)
+
+    mutableExportState.value = ExportState.Writing(Progress(info = "preparing"))
+    viewModelScope.launch {
+      try {
+        withContext(Dispatchers.IO) {
+          val mappings = if (installedOnly) {
+            val packageNames = Apps.getAllWithShortcuts().toSet()
+            val installedMappings = iconPack.iconEntryMap.filterKeys { it.packageName in packageNames }
+            installedMappings.mapValues { IconEntryWithPack(it.value, iconPack) } + overrides
+          } else overrides
+          IconPackCreator.createIconPack(
+            context,
+            uri,
+            launcherIcon,
+            label,
+            packageName,
+            iconPack,
+            mappings,
+            installedOnly,
+            fallbackConfig,
+          ) {
+            ensureActive()
+            mutableExportState.value = ExportState.Writing(it)
+          }
         }
-
-        onSuccess()
+        mutableExportState.value = ExportState.Success
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        val message = if (e is IconPackCreator.FolderNotEmptyException) {
+          context.getString(R.string.merger_error_needEmptyFolder)
+        } else {
+          e.localizedMessage ?: e.toString()
+        }
+        mutableExportState.value = ExportState.Failure(message)
       }
-      creatingApkProgress = null
     }
+  }
+
+  private companion object {
+    const val OPTIONS_STATE = "mergerOptions"
   }
 }

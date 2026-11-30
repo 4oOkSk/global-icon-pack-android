@@ -1,18 +1,98 @@
 package com.richardluo.globalIconPack.utils
 
 import android.content.ComponentName
-import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.util.TypedValue
 import androidx.documentfile.provider.DocumentFile
 import com.richardluo.globalIconPack.R
+import com.richardluo.globalIconPack.iconPack.model.IconPackConfig
+import com.richardluo.globalIconPack.iconPack.model.defaultIconPackConfig
 import com.richardluo.globalIconPack.ui.model.IconEntryWithPack
 import com.richardluo.globalIconPack.ui.model.IconPack
-import java.io.BufferedInputStream
-import java.io.BufferedOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.io.OutputStreamWriter
+import java.math.BigDecimal
+
+private val applicationIdPattern = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
+private val resourceNamePattern = Regex("[a-z][a-z0-9_]*")
+private val manifestPlaceholders = Regex("%PACKAGE_NAME%|%ICON%")
+
+internal fun isValidIconPackPackageName(name: String): Boolean = applicationIdPattern.matches(name)
+
+internal fun <K, V : Any> finalIconMappings(
+  base: Map<K, V>,
+  overrides: Map<K, V?>,
+  installedAppsOnly: Boolean,
+): Map<K, V> = buildMap {
+  if (!installedAppsOnly) putAll(base)
+  for ((key, value) in overrides) {
+    if (value == null) remove(key) else put(key, value)
+  }
+}
+
+internal fun escapeXmlAttribute(value: String): String = escapeXml(value, attribute = true)
+
+internal fun escapeXmlText(value: String): String = escapeXml(value, attribute = false)
+
+private fun escapeXml(value: String, attribute: Boolean): String = buildString {
+  var index = 0
+  while (index < value.length) {
+    val codePoint = value.codePointAt(index)
+    index += Character.charCount(codePoint)
+    when (codePoint) {
+      '&'.code -> append("&amp;")
+      '<'.code -> append("&lt;")
+      '>'.code -> append("&gt;")
+      '"'.code -> append("&quot;")
+      '\''.code -> append("&apos;")
+      '\r'.code -> append("&#13;")
+      '\n'.code -> append(if (attribute) "&#10;" else "\n")
+      '\t'.code -> append(if (attribute) "&#9;" else "\t")
+      in 0x20..0xd7ff, in 0xe000..0xfffd, in 0x10000..0x10ffff -> appendCodePoint(codePoint)
+      else -> append('\ufffd')
+    }
+  }
+}
+
+internal fun formatComplexDimension(data: Int): String {
+  val mantissa = data shr TypedValue.COMPLEX_MANTISSA_SHIFT
+  val radix = (data shr TypedValue.COMPLEX_RADIX_SHIFT) and TypedValue.COMPLEX_RADIX_MASK
+  val fractionalBits = when (radix) {
+    TypedValue.COMPLEX_RADIX_23p0 -> 0
+    TypedValue.COMPLEX_RADIX_16p7 -> 7
+    TypedValue.COMPLEX_RADIX_8p15 -> 15
+    else -> 23
+  }
+  val divisor = 1 shl fractionalBits
+  val value = BigDecimal(mantissa).divide(BigDecimal(divisor)).stripTrailingZeros().toPlainString()
+  val unit =
+    when ((data shr TypedValue.COMPLEX_UNIT_SHIFT) and TypedValue.COMPLEX_UNIT_MASK) {
+      TypedValue.COMPLEX_UNIT_PX -> "px"
+      TypedValue.COMPLEX_UNIT_DIP -> "dp"
+      TypedValue.COMPLEX_UNIT_SP -> "sp"
+      TypedValue.COMPLEX_UNIT_PT -> "pt"
+      TypedValue.COMPLEX_UNIT_IN -> "in"
+      TypedValue.COMPLEX_UNIT_MM -> "mm"
+      else -> throw IllegalArgumentException("Unknown dimension unit in $data")
+    }
+  return "$value$unit"
+}
+
+private fun androidStringLiteral(value: String): String = buildString {
+  append('"')
+  for (char in value) {
+    when (char) {
+      '\\', '"' -> append('\\').append(char)
+      '\n' -> append("\\n")
+      '\r' -> append("\\u000d")
+      '\t' -> append("\\t")
+      else -> append(char)
+    }
+  }
+  append('"')
+}
 
 object IconPackCreator {
   interface ApkBuilder {
@@ -21,6 +101,12 @@ object IconPackCreator {
     fun addDrawable(input: InputStream, name: String, suffix: String = ""): Int
 
     fun addDimen(dimen: Float): Int
+
+    fun addDimenValue(rawDimen: String): Int {
+      val dp = rawDimen.removeSuffix("dp").toFloatOrNull()
+        ?: throw UnsupportedOperationException("This APK builder cannot represent $rawDimen")
+      return addDimen(dp)
+    }
 
     fun addAppfilter(record: String)
   }
@@ -32,10 +118,11 @@ object IconPackCreator {
     private val workDir: DocumentFile,
   ) : ApkBuilder {
     private val contentResolver = context.contentResolver
-    private val res = workDir.createDirectorySafe("res")
-    private val drawable = res.createDirectorySafe("drawable")
-    private val values = res.createDirectorySafe("values")
-    private val xml = res.createDirectorySafe("xml")
+    private val createdDocuments = mutableListOf<DocumentFile>()
+    private val res by lazy { workDir.createDirectoryTracked("res") }
+    private val drawable by lazy { res.createDirectoryTracked("drawable") }
+    private val values by lazy { res.createDirectoryTracked("values") }
+    private val xml by lazy { res.createDirectoryTracked("xml") }
 
     private val resIds = StringBuilder()
     private val valuesXML = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?><resources>")
@@ -61,26 +148,35 @@ object IconPackCreator {
         }
 
       fun build() {
-        map { valuesXML.append("<$type name=\"${it.value.name}\">${toString(it.key)}</$type>") }
+        for ((key, ref) in this) {
+          val name = escapeXmlAttribute(ref.name)
+          val value = escapeXmlText(toString(key))
+          valuesXML.append("<$type name=\"$name\">$value</$type>")
+        }
       }
     }
 
     private var drawableId = 0x7f010000
 
     override fun addDrawable(input: InputStream, name: String, suffix: String): Int {
+      input.use {
+        require(resourceNamePattern.matches(name)) { "Invalid drawable name: $name" }
+        drawable.openNewFile("", name + suffix).use { output -> it.copyTo(output) }
+      }
       val id = drawableId++
-      input.writeTo(drawable.createFileAndOpenStream(contentResolver, "", name + suffix))
       resIds.append("$packageName:drawable/$name = 0x${id.toHexString()}\n")
       return id
     }
 
-    private val colorMap = RefMap<Int>("color", 0x7f020000) { "#${ it.toHexString()}" }
+    private val colorMap = RefMap<Int>("color", 0x7f020000) { "#${it.toHexString()}" }
 
     override fun addColor(color: Int) = colorMap.getOrPut(color).id
 
-    private val dimenMap = RefMap<Float>("dimen", 0x7f030000) { "${it}dp" }
+    private val dimenMap = RefMap<String>("dimen", 0x7f030000) { it }
 
-    override fun addDimen(dimen: Float) = dimenMap.getOrPut(dimen).id
+    override fun addDimen(dimen: Float) = addDimenValue("${dimen}dp")
+
+    override fun addDimenValue(rawDimen: String) = dimenMap.getOrPut(rawDimen).id
 
     override fun addAppfilter(record: String) {
       appfilterXML.append(record)
@@ -89,51 +185,63 @@ object IconPackCreator {
     fun build(label: String, icon: String = "@android:drawable/sym_def_app_icon") {
       colorMap.build()
       dimenMap.build()
+      val labelValue = escapeXmlText(androidStringLiteral(label))
+      valuesXML.append("<string name=\"icon_pack_label\">$labelValue</string>")
 
-      values
-        .createFileAndOpenStream(contentResolver, "text/xml", "values.xml")
+      values.openNewFile("text/xml", "values.xml")
         .writeText(valuesXML.append("</resources>").toString())
 
-      workDir
-        .createFileAndOpenStream(contentResolver, "text/plain", "resIds.txt")
-        .writeText(resIds.toString())
+      workDir.openNewFile("text/plain", "resIds.txt").writeText(resIds.toString())
 
-      xml
-        .createFileAndOpenStream(contentResolver, "text/xml", "appfilter.xml")
+      xml.openNewFile("text/xml", "appfilter.xml")
         .writeText(appfilterXML.append("</resources>").toString())
 
-      context.resources
-        .openRawResource(R.raw.icon_pack_manifest)
-        .replaceAndWriteTo(
-          workDir.createFileAndOpenStream(contentResolver, "text/xml", "AndroidManifest.xml"),
-          packageName,
-          label,
-          icon,
-        )
-      context.resources
-        .openRawResource(R.raw.create_icon_pack)
-        .writeTo(workDir.createFileAndOpenStream(contentResolver, "", "create_icon_pack.sh"))
-      context.resources
-        .openRawResource(R.raw.dummy)
-        .writeTo(workDir.createFileAndOpenStream(contentResolver, "", "dummy.jks"))
-      context.resources
-        .openRawResource(R.raw.classes)
-        .writeTo(workDir.createFileAndOpenStream(contentResolver, "", "classes.dex"))
+      val manifest = context.resources.openRawResource(R.raw.icon_pack_manifest).bufferedReader()
+        .use { it.readText() }
+      workDir.openNewFile("text/xml", "AndroidManifest.xml").writeText(
+        manifestPlaceholders.replace(manifest) {
+          escapeXmlAttribute(if (it.value == "%PACKAGE_NAME%") packageName else icon)
+        }
+      )
+      copyRawResource(R.raw.create_icon_pack, "create_icon_pack.sh")
+      copyRawResource(R.raw.classes, "classes.dex")
+    }
+
+    private fun copyRawResource(id: Int, name: String) {
+      context.resources.openRawResource(id).use { input ->
+        workDir.openNewFile("", name).use { output -> input.copyTo(output) }
+      }
+    }
+
+    private fun DocumentFile.createDirectoryTracked(name: String): DocumentFile =
+      (createDirectory(name) ?: throw FileException(name)).also { createdDocuments.add(it) }
+
+    private fun DocumentFile.openNewFile(mimeType: String, name: String): OutputStream {
+      val file = createFile(mimeType, name) ?: throw FileException(name)
+      createdDocuments.add(file)
+      return contentResolver.openOutputStream(file.uri) ?: throw FileException(name)
+    }
+
+    internal fun cleanUp(cause: Throwable) {
+      for (document in createdDocuments.asReversed()) {
+        try {
+          if (!document.delete() && document.exists()) {
+            cause.addSuppressed(IOException("Unable to delete ${document.uri}"))
+          }
+        } catch (e: Exception) {
+          cause.addSuppressed(e)
+        }
+      }
     }
   }
 
   class FolderNotEmptyException : Exception()
 
-  class Progress(val current: Int = 0, val total: Int = 1, val info: String = "") {
+  data class Progress(val current: Int = 0, val total: Int = 1, val info: String = "") {
     val percentage: Float
       get() = current.toFloat() / total
 
     fun advance(info: String) = Progress(current + 1, total, info)
-
-    override fun equals(other: Any?) =
-      other is Progress && other.current == current && other.total == total
-
-    override fun hashCode() = current
   }
 
   fun createIconPack(
@@ -145,109 +253,68 @@ object IconPackCreator {
     baseIconPack: IconPack,
     newIcons: Map<ComponentName, IconEntryWithPack?>,
     installedAppsOnly: Boolean,
+    fallbackConfig: IconPackConfig = defaultIconPackConfig,
     onProgress: (Progress) -> Unit,
   ) {
+    require(isValidIconPackPackageName(packageName)) { "Invalid Android package name" }
+    require(label.isNotBlank()) { "The icon pack name is empty" }
     val workDir = fromTreeUri(context, uri)
     if (workDir.listFiles().isNotEmpty()) throw FolderNotEmptyException()
 
-    val apkBuilder = IconPackApkBuilder(packageName, context, workDir)
-
-    val total =
-      1 +
-        (if (installedAppsOnly) newIcons.entries.size else baseIconPack.iconEntryMap.size) +
-        (if (icon != null) 1 else 0) +
-        1
+    val baseMappings = if (installedAppsOnly) emptyMap()
+      else baseIconPack.iconEntryMap.mapValues { IconEntryWithPack(it.value, baseIconPack) }
+    val mappings = finalIconMappings(baseMappings, newIcons, installedAppsOnly)
+    val total = 1 + mappings.size + (if (icon != null) 1 else 0) + 1
 
     var progress = Progress(total = total)
     fun advanceProgressAndReport(info: String) {
       progress = progress.advance(info).also { onProgress(it) }
     }
 
-    val packIdMapMap = mutableMapOf<IconPack, MutableMap<Int, Int>>()
-    fun IconEntryWithPack.copyIcon(cn: ComponentName, iconName: String) =
-      pack.copyIcon(
-        entry,
-        cn.flattenToString(),
-        iconName,
-        packIdMapMap.getOrPut(pack) { mutableMapOf() },
+    val apkBuilder = IconPackApkBuilder(packageName, context, workDir)
+    val copiedIds = mutableMapOf<IconPack, MutableMap<Int, Int>>()
+    try {
+      advanceProgressAndReport("icon_fallback")
+      baseIconPack.copyFallbacks(
+        "icon_fallback",
+        copiedIds.getOrPut(baseIconPack) { mutableMapOf() },
         apkBuilder,
+        fallbackConfig,
       )
 
-    advanceProgressAndReport("icon_fallback")
-    baseIconPack.copyFallbacks(
-      "icon_fallback",
-      packIdMapMap.getOrPut(baseIconPack) { mutableMapOf() },
-      apkBuilder,
-    )
-
-    var i = 0
-    if (installedAppsOnly)
-      newIcons.forEach { (cn, entry) ->
+      mappings.entries.forEachIndexed { index, (cn, iconEntry) ->
         advanceProgressAndReport(cn.packageName)
-        if (entry == null) return@forEach
-        entry.copyIcon(cn, "icon_${i++}")
-      }
-    else
-      baseIconPack.iconEntryMap.forEach { (cn, entry) ->
-        advanceProgressAndReport(cn.packageName)
-        val newEntry =
-          if (newIcons.containsKey(cn)) newIcons[cn] ?: return@forEach
-          else IconEntryWithPack(entry, baseIconPack)
-        newEntry.copyIcon(cn, "icon_${i++}")
+        iconEntry.pack.copyIcon(
+          iconEntry.entry,
+          cn.flattenToString(),
+          "icon_$index",
+          copiedIds.getOrPut(iconEntry.pack) { mutableMapOf() },
+          apkBuilder,
+        )
       }
 
-    if (icon != null) {
-      advanceProgressAndReport("ic_launcher")
-      icon.copyIcon(ComponentName(packageName, ""), "ic_launcher")
+      val hasLauncherIcon = if (icon != null) {
+        advanceProgressAndReport("ic_launcher")
+        icon.pack.copyLauncherIcon(
+          icon.entry,
+          copiedIds.getOrPut(icon.pack) { mutableMapOf() },
+          apkBuilder,
+        )
+      } else false
       advanceProgressAndReport("building...")
-      apkBuilder.build(label, "@drawable/ic_launcher")
-    } else {
-      advanceProgressAndReport("building...")
-      apkBuilder.build(label)
-    }
-  }
-
-  private fun InputStream.writeTo(output: OutputStream) {
-    use {
-      output.use {
-        val buffer = ByteArray(1024)
-        var length: Int
-        while (read(buffer).also { length = it } > 0) {
-          output.write(buffer, 0, length)
-        }
-      }
-    }
-  }
-
-  private fun InputStream.replaceAndWriteTo(output: OutputStream, vararg args: String) {
-    BufferedInputStream(this).use { reader ->
-      OutputStreamWriter(BufferedOutputStream(output)).use { writer ->
-        var ch: Int
-        while (reader.read().also { ch = it } != -1) {
-          if (ch == '$'.code) writer.write(args[reader.read().toChar().digitToInt()])
-          else writer.write(ch)
-        }
-      }
+      if (hasLauncherIcon) apkBuilder.build(label, "@drawable/ic_launcher") else apkBuilder.build(label)
+    } catch (cause: Throwable) {
+      apkBuilder.cleanUp(cause)
+      throw cause
     }
   }
 
   private fun OutputStream.writeText(str: String) {
-    OutputStreamWriter(this).use { it.write(str) }
+    bufferedWriter().use { it.write(str) }
   }
 
   private class FileException(path: String) : Exception("unable to create \"$path\"")
 
   private fun fromTreeUri(context: Context, uri: Uri) =
     DocumentFile.fromTreeUri(context, uri) ?: throw FileException(uri.toString())
-
-  private fun DocumentFile.createDirectorySafe(displayName: String) =
-    createDirectory(displayName) ?: throw FileException(displayName)
-
-  private fun DocumentFile.createFileAndOpenStream(
-    contentResolver: ContentResolver,
-    mimeType: String,
-    displayName: String,
-  ) =
-    createFile(mimeType, displayName)?.let { contentResolver.openOutputStream(it.uri) }
-      ?: throw FileException(displayName)
 }

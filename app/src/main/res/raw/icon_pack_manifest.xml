@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="$0">
+    package="%PACKAGE_NAME%">
 
     <uses-sdk
         android:minSdkVersion="31"
         android:targetSdkVersion="35" />
 
     <application
-        android:icon="$2"
-        android:label="$1">
+        android:icon="%ICON%"
+        android:label="@string/icon_pack_label">
 
         <activity
             android:name="android.app.Activity"

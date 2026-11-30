@@ -56,6 +56,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -66,6 +67,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -89,6 +91,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.richardluo.globalIconPack.R
@@ -103,7 +106,6 @@ import com.richardluo.globalIconPack.ui.components.FabDesc
 import com.richardluo.globalIconPack.ui.components.IconButtonWithTooltip
 import com.richardluo.globalIconPack.ui.components.IconChooserSheet
 import com.richardluo.globalIconPack.ui.components.IconPackItem
-import com.richardluo.globalIconPack.ui.components.InfoDialog
 import com.richardluo.globalIconPack.ui.components.LazyDialog
 import com.richardluo.globalIconPack.ui.components.LazyImage
 import com.richardluo.globalIconPack.ui.components.ListItemPos
@@ -129,6 +131,7 @@ import com.richardluo.globalIconPack.ui.repo.IconPackApps
 import com.richardluo.globalIconPack.ui.state.rememberAutoFillState
 import com.richardluo.globalIconPack.ui.viewModel.IconChooserVM
 import com.richardluo.globalIconPack.ui.viewModel.MergerVM
+import com.richardluo.globalIconPack.ui.viewModel.MergerVM.ExportState
 import com.richardluo.globalIconPack.ui.viewModel.emptyImageBitmap
 import com.richardluo.globalIconPack.utils.consumable
 import com.richardluo.globalIconPack.utils.getValue
@@ -153,6 +156,7 @@ class IconPackMergerActivity : ComponentActivity() {
           entry(IconPackMergerActivityNavKey) { Screen() }
           entry<AppIconListPageNavKey> { AppIconListPage(vm, it.icon) }
         }
+        ExportStatus()
       }
     }
   }
@@ -171,7 +175,7 @@ class IconPackMergerActivity : ComponentActivity() {
     val expandSearchBar = rememberSaveable { mutableStateOf(false) }
     val iconOptionDialogState = rememberSaveable { mutableStateOf(false) }
     val warningDialogState = rememberSaveable { mutableStateOf(false) }
-    val instructionDialogState = rememberSaveable { mutableStateOf(false) }
+    val validateForm = rememberSaveable { mutableStateOf(false) }
 
     val expandedScrollConnection = remember { ExpandedScrollConnection() }
     val coroutineScope = rememberCoroutineScope()
@@ -183,7 +187,8 @@ class IconPackMergerActivity : ComponentActivity() {
     }
     val done = remember {
       FabDesc(Icons.Outlined.Done, getString(R.string.merger_done)) {
-        if (vm.baseIconPack != null) warningDialogState.value = true
+        validateForm.value = true
+        if (vm.basePack != null && vm.isExportFormValid) warningDialogState.value = true
       }
     }
 
@@ -216,7 +221,7 @@ class IconPackMergerActivity : ComponentActivity() {
           )
         },
         Page(getString(R.string.merger_newPack_title), animatedFab = { done }) { padding, _ ->
-          PackInfoForm(padding.newPadding { bottom += fabsBottomSpacing + fabHeight })
+          PackInfoForm(padding.newPadding { bottom += fabsBottomSpacing + fabHeight }, validateForm.value)
         },
       )
     }
@@ -337,30 +342,44 @@ class IconPackMergerActivity : ComponentActivity() {
     val createIconPackLauncher =
       rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
         it ?: return@rememberLauncherForActivityResult
-        vm.createIconPack(it) { instructionDialogState.value = true }
+        vm.createIconPack(it)
       }
 
     WarnDialog(
       warningDialogState,
       title = { Text(getString(R.string.common_warning)) },
-      onOk = { createIconPackLauncher.launch(null) },
+      onOk = { if (vm.basePack != null && vm.isExportFormValid) createIconPackLauncher.launch(null) },
     ) {
       Text(getString(R.string.merger_warn_generated))
     }
 
-    InfoDialog(
-      instructionDialogState,
-      icon = Icons.Outlined.Notifications,
-      title = { Text(getString(R.string.common_notice)) },
-    ) {
-      Text(getString(R.string.merger_info_instruction))
-    }
-
     if (vm.loading > 0) LoadingDialog()
+  }
 
-    val progress = vm.creatingApkProgress
-    if (progress != null)
-      LoadingDialog(progress.percentage, "${progress.current}/${progress.total} ${progress.info}")
+  @Composable
+  private fun ExportStatus() {
+    when (val state = vm.exportState.collectAsStateWithLifecycle().value) {
+      ExportState.Idle -> Unit
+      is ExportState.Writing -> with(state.progress) {
+        LoadingDialog(percentage, "$current/$total $info")
+      }
+      ExportState.Success, is ExportState.Failure -> {
+        val failed = state is ExportState.Failure
+        val message = if (state is ExportState.Failure) state.message
+          else stringResource(R.string.merger_info_instruction)
+        AlertDialog(
+          onDismissRequest = vm::dismissExportResult,
+          icon = if (failed) null else {
+            { Icon(Icons.Outlined.Notifications, contentDescription = null) }
+          },
+          title = { Text(stringResource(if (failed) R.string.common_warning else R.string.common_notice)) },
+          text = { Text(message) },
+          confirmButton = {
+            TextButton(onClick = vm::dismissExportResult) { Text(stringResource(android.R.string.ok)) }
+          },
+        )
+      }
+    }
   }
 
   @Composable
@@ -484,7 +503,7 @@ class IconPackMergerActivity : ComponentActivity() {
   }
 
   @Composable
-  private fun PackInfoForm(contentPadding: PaddingValues) {
+  private fun PackInfoForm(contentPadding: PaddingValues, validate: Boolean) {
     val iconChooser: IconChooserVM = viewModel(key = "newPackIconIconChooser")
 
     val symDefAppIconHolder = remember {
@@ -540,6 +559,10 @@ class IconPackMergerActivity : ComponentActivity() {
             label = { Text(getString(R.string.merger_newPack_Name)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            isError = validate && !vm.isNewPackNameValid,
+            supportingText = if (validate && !vm.isNewPackNameValid) {
+              { Text(stringResource(R.string.common_empty)) }
+            } else null,
           )
           OutlinedTextField(
             value = vm.newPackPackage,
@@ -547,6 +570,10 @@ class IconPackMergerActivity : ComponentActivity() {
             label = { Text(getString(R.string.merger_newPack_Package)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            isError = validate && !vm.isNewPackPackageValid,
+            supportingText = if (validate && !vm.isNewPackPackageValid) {
+              { Text("com.example.iconpack") }
+            } else null,
           )
           Row(
             modifier =
