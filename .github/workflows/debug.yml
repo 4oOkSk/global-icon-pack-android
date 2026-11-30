@@ -2,11 +2,25 @@ name: Debug CI
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "master", "connecat/android17-notification-icons" ]
     paths:
       - "**.kt"
       - "**.xml"
-      - "!**/strings.xml"
+      - "**.kts"
+      - "gradle/libs.versions.toml"
+      - "version.properties"
+      - "app/proguard-rules.pro"
+      - ".github/workflows/debug.yml"
+  pull_request:
+    branches: [ "master", "connecat/android17-notification-icons" ]
+    paths:
+      - "**.kt"
+      - "**.xml"
+      - "**.kts"
+      - "gradle/libs.versions.toml"
+      - "version.properties"
+      - "app/proguard-rules.pro"
+      - ".github/workflows/debug.yml"
   workflow_dispatch:
 
 jobs:
@@ -27,22 +41,35 @@ jobs:
         with:
           fastlaneDir: ./metadata
 
-      - name: Write sign info
+      - name: Build with Gradle
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:lintDebugApp :app:assembleDebugApp
+
+      - name: Verify fork APK
+        shell: bash
         run: |
-          if [ ! -z "${{ secrets.KEYSTORE }}" ]; then
-            echo storePassword='${{ secrets.KEYSTORE_PASSWORD }}' >> keystore.properties
-            echo keyAlias='${{ secrets.KEY_ALIAS }}' >> keystore.properties
-            echo keyPassword='${{ secrets.KEY_PASSWORD }}' >> keystore.properties
-            echo storeFile='${{ github.workspace }}/key.jks' >> keystore.properties
-            echo ${{ secrets.KEYSTORE }} | base64 --decode > ${{ github.workspace }}/key.jks
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/debugApp/*.apk)
+          if [[ ${#apks[@]} -ne 1 || ! -s "${apks[0]}" ]]; then
+            echo "::error::Expected exactly one nonempty debugApp APK, found ${#apks[@]}"
+            exit 1
           fi
 
-      - name: Build with Gradle
-        run: chmod +x gradlew && ./gradlew assembleDebug
+          aapt2=$(find "${ANDROID_HOME:?Android SDK path is unavailable}/build-tools" -type f -name aapt2 | sort -V | tail -n 1)
+          if [[ ! -x "$aapt2" ]]; then
+            echo "::error::aapt2 is unavailable in Android SDK build-tools"
+            exit 1
+          fi
+
+          badging=$("$aapt2" dump badging "${apks[0]}")
+          package_name=$(awk -F"'" '/^package: name=/ { print $2 }' <<< "$badging")
+          if [[ "$package_name" != com.richardluo.globalIconPack.fork ]]; then
+            echo "::error::Expected com.richardluo.globalIconPack.fork, found $package_name"
+            exit 1
+          fi
 
       - name: Upload a Build Artifact
         uses: actions/upload-artifact@v6
         with:
           name: "apk"
-          path: "app/build/outputs/apk/debug/*.apk"
+          path: "app/build/outputs/apk/debugApp/*.apk"
           if-no-files-found: error

@@ -30,7 +30,7 @@ Upstream APK distribution:
 
 ## Requirements
 * LSPosed
-* Android 8.1+; notification status icons require Android 9+. Verify the target Android version, ROM and LSPosed combination using the [device checks](docs/fork.md#builds-and-checks).
+* Android 8.1+. Notification icon replacement requires Android 9+ and a compatible System UI. See the [notification icon support and setup](docs/fork.md#functional-and-runtime-boundaries).
 * Some features require AOSP-like OS
 
 ## Installation

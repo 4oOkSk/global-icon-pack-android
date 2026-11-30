@@ -42,7 +42,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
             <intent-filter>
-                <action android:name="com.richardluo.globalIconPack.APPLY_ICON_PACK" />
+                <action android:name="${applicationId}.APPLY_ICON_PACK" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
 
@@ -78,6 +78,7 @@
         <service
             android:name=".iconPack.KeepAliveService"
             android:directBootAware="true"
+            android:exported="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"

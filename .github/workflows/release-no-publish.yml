@@ -17,18 +17,61 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Write sign info
+      - name: Configure release signing
+        shell: python
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ ! -z "${{ secrets.KEYSTORE }}" ]; then
-            echo storePassword='${{ secrets.KEYSTORE_PASSWORD }}' >> keystore.properties
-            echo keyAlias='${{ secrets.KEY_ALIAS }}' >> keystore.properties
-            echo keyPassword='${{ secrets.KEY_PASSWORD }}' >> keystore.properties
-            echo storeFile='${{ github.workspace }}/key.jks' >> keystore.properties
-            echo ${{ secrets.KEYSTORE }} | base64 --decode > ${{ github.workspace }}/key.jks
-          fi
+          import base64
+          import os
+          from pathlib import Path
+
+          required = ("KEYSTORE", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+          missing = [name for name in required if not os.environ.get(name, "").strip()]
+          if missing:
+              raise SystemExit(f"Missing required signing secrets: {', '.join(missing)}")
+
+          os.umask(0o077)
+          keystore = Path(os.environ["RUNNER_TEMP"]) / "gip-release.jks"
+          keystore.write_bytes(base64.b64decode("".join(os.environ["KEYSTORE"].split()), validate=True))
+          properties = {
+              "storeFile": str(keystore),
+              "storePassword": os.environ["KEYSTORE_PASSWORD"],
+              "keyAlias": os.environ["KEY_ALIAS"],
+              "keyPassword": os.environ["KEY_PASSWORD"],
+          }
+
+          # Java Properties accepts Unicode escapes for UTF-16 code units.
+          def escape_property(value):
+              encoded = value.encode("utf-16-be")
+              return "".join(f"\\u{encoded[i:i + 2].hex()}" for i in range(0, len(encoded), 2))
+
+          Path("keystore.properties").write_text(
+              "".join(f"{name}={escape_property(value)}\n" for name, value in properties.items()),
+              encoding="ascii",
+          )
 
       - name: Build with Gradle
         run: chmod +x gradlew && ./gradlew assembleRelease
+
+      - name: Verify signed release APK
+        shell: bash
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          if [[ ! -s "$apk" ]]; then
+            echo "::error::Missing release APK at $apk"
+            exit 1
+          fi
+
+          apksigner=$(find "${ANDROID_HOME:?Android SDK path is unavailable}/build-tools" -type f -name apksigner | sort -V | tail -n 1)
+          if [[ ! -x "$apksigner" ]]; then
+            echo "::error::apksigner is unavailable in Android SDK build-tools"
+            exit 1
+          fi
+          "$apksigner" verify "$apk"
 
       - name: Upload a Build Artifact
         uses: actions/upload-artifact@v6

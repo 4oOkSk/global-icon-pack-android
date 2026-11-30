@@ -1,6 +1,5 @@
 import com.android.build.api.dsl.ApplicationExtension
 import com.github.jk1.license.render.SimpleHtmlReportRenderer
-import java.io.FileInputStream
 import java.util.Properties
 import org.gradle.kotlin.dsl.configure
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -17,32 +16,42 @@ extensions.configure<ApplicationExtension> {
   namespace = "com.richardluo.globalIconPack"
   compileSdk = 37
 
-  val versionProps =
-    Properties().apply { load(FileInputStream("${project.rootDir}/version.properties")) }
+  val versionProps = Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
+  }
   val major = versionProps["majorVersion"].toString().toInt()
   val minor = versionProps["minorVersion"].toString().toInt()
   val patch = versionProps["patchVersion"].toString().toInt()
+  val upstreamVersionCode = major * 10000 + minor * 100 + patch
+  val forkRevision = versionProps.getProperty("forkRevision")
 
   defaultConfig {
     applicationId = "com.richardluo.globalIconPack"
     minSdk = 27
     targetSdk = 37
-    versionCode = versionProps.getProperty("forkVersionCode", "${major * 10000 + minor * 100 + patch}").toInt()
-    versionName = "$major.$minor.$patch" + versionProps.getProperty("forkRevision")?.let { "-fork.$it" }.orEmpty()
+    versionCode = versionProps.getProperty("forkVersionCode")?.toInt()
+      ?: forkRevision?.let { upstreamVersionCode * 100 + it.toInt() }
+      ?: upstreamVersionCode
+    versionName = "$major.$minor.$patch" + forkRevision?.let { "-fork.$it" }.orEmpty()
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
-  val keystoreProps = Properties().apply {
-    val propsFile = rootProject.file("keystore.properties")
-    if (propsFile.exists()) propsFile.inputStream().use { load(it) }
-  }
   signingConfigs {
-    if (keystoreProps.isNotEmpty()) create("release") {
-      keyAlias = keystoreProps["keyAlias"].toString()
-      keyPassword = keystoreProps["keyPassword"].toString()
-      storeFile = file(keystoreProps["storeFile"].toString())
-      storePassword = keystoreProps["storePassword"].toString()
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.exists() && propsFile.length() > 0L) {
+      val keystoreProps = Properties().apply { propsFile.inputStream().use { load(it) } }
+      val requiredKeys = listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
+      val missingKeys = requiredKeys.filter { keystoreProps.getProperty(it).isNullOrBlank() }
+      if (missingKeys.isNotEmpty()) {
+        throw GradleException("Missing required values in keystore.properties: ${missingKeys.joinToString()}")
+      }
+      create("release") {
+        keyAlias = keystoreProps.getProperty("keyAlias")
+        keyPassword = keystoreProps.getProperty("keyPassword")
+        storeFile = file(keystoreProps.getProperty("storeFile"))
+        storePassword = keystoreProps.getProperty("storePassword")
+      }
     }
   }
 
