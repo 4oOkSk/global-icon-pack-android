@@ -44,7 +44,7 @@ Upstream APK distribution:
 ## Notes
 ### Modes
 * Use share mode whenever possible. The provider mode serves as a fallback if share mode doesn't work. Local mode is only reserved for testing and you can't use icon variants with this mode (However it maybe faster if there are only a few icon records).
-* Share mode stores its database at `/data/misc/<application-id>/iconPack.db`. The release application ID is `com.richardluo.globalIconPack`; `debugApp` uses `com.richardluo.globalIconPack.fork`. After uninstalling a build, remove only the database belonging to that application ID.
+* Share mode defaults to `/data/misc/<application-id>/iconPack.db` and prefers a saved valid database path within that application ID's directory when customized. The release application ID is `com.richardluo.globalIconPack`; `debugApp` uses `com.richardluo.globalIconPack.fork`. Before troubleshooting or cleaning up after uninstalling a build, confirm the active path for that variant and remove only the database belonging to that application ID.
 * Sometimes system update may reset the permissions of share mode database. It is recommended that you deselect apps in LSPosed, after the update, select them again, and open GIP at least once (to setup the permissions), then click each of `Restart xxx`.
 * System update may also break the splash screen. The icons on it may be so large that they appear to be clipped. Go to lsposed, locate System UI, long press it and select reoptimize, then restart System UI. The splash screen should return to normal.
 ### Tips
