@@ -17,6 +17,7 @@ import android.content.pm.ServiceInfo
 import android.content.pm.ShortcutInfo
 import android.content.res.Resources
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
@@ -34,6 +35,8 @@ import com.richardluo.globalIconPack.reflect.ApplicationPackageManager
 import com.richardluo.globalIconPack.reflect.ActivityThread
 import com.richardluo.globalIconPack.reflect.BaseIconFactory
 import com.richardluo.globalIconPack.reflect.Resources.getDrawableForDensityM
+import com.richardluo.globalIconPack.reflect.booleanIconOption
+import com.richardluo.globalIconPack.reflect.drawAdaptiveIconMethod
 import com.richardluo.globalIconPack.utils.HookBuilder
 import com.richardluo.globalIconPack.utils.IconHelper
 import com.richardluo.globalIconPack.utils.Logger.logD
@@ -118,16 +121,50 @@ class ReplaceIcon(
       }
     }
 
-    runSafe {
-      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return@runSafe
-      val iconOptions = BaseIconFactory.getIconOptionsClass(param) ?: return@runSafe
-      val drawFullBleedF = iconOptions.field("drawFullBleed") ?: return@runSafe
-      if (drawFullBleedF.type != Boolean::class.javaPrimitiveType) return@runSafe
-      BaseIconFactory.getCreateBadgedIconBitmapMethods(param).hookCompat {
-        before {
-          args[0].asType<UnClipAdaptiveIconDrawable>() ?: return@before
-          args[1]?.let { drawFullBleedF.set(it, false) }
+    hookIconFactory(param)
+  }
+
+  context(xposed: XposedInterface)
+  override fun onHookSystemUI(param: XposedModuleInterface.PackageReadyParam) = hookIconFactory(param)
+
+  context(xposed: XposedInterface)
+  override fun onHookSettings(param: XposedModuleInterface.PackageReadyParam) = hookIconFactory(param)
+
+  context(xposed: XposedInterface)
+  private fun hookIconFactory(param: XposedModuleInterface.PackageReadyParam) {
+    val lawnchair = isLawnchairPackage(param.packageName)
+    // Lawnchair's shader fills black and clips to the launcher mask before compositing the layers.
+    BaseIconFactory.getClass(param)?.drawAdaptiveIconMethod()?.hookCompat {
+      before {
+        val drawable = args[1] as? AdaptiveIconDrawable ?: return@before
+        val canvas = args[0] as? Canvas ?: return@before
+        val icon = drawable as? UnClipAdaptiveIconDrawable ?: run {
+          if (!lawnchair) return@before
+          // Calendar and clock can be rewrapped. Require both layers of the same GIP icon.
+          val layer = drawable.foreground as? IconHelper.ScaleDrawable ?: return@before
+          val original = layer.originalIcon ?: return@before
+          if (original.foreground !== layer || original.background !== drawable.background) return@before
+          original.bounds = drawable.bounds
+          original
         }
+        icon.draw(canvas)
+        result = null
+      }
+    }
+
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return
+    val fullBleed = BaseIconFactory.getIconOptionsClass(param)?.booleanIconOption("drawFullBleed")
+      ?: return
+    BaseIconFactory.getCreateBadgedIconBitmapMethods(param).hook {
+      if (args[0] !is UnClipAdaptiveIconDrawable) return@hook proceed()
+      val options = args[1] ?: return@hook proceed()
+      // A null Boolean inherits the factory default. Preserve it if the caller reuses the options.
+      val previous = fullBleed.get(options)
+      try {
+        fullBleed.set(options, false)
+        proceed()
+      } finally {
+        fullBleed.set(options, previous)
       }
     }
   }

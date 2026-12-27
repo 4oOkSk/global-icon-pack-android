@@ -1,5 +1,8 @@
 package com.richardluo.globalIconPack.reflect
 
+import android.graphics.Canvas
+import android.graphics.Path
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import com.richardluo.globalIconPack.utils.allMethods
 import com.richardluo.globalIconPack.utils.call
@@ -7,6 +10,21 @@ import com.richardluo.globalIconPack.utils.classOf
 import com.richardluo.globalIconPack.utils.method
 import io.github.libxposed.api.XposedModuleInterface
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
+
+// These options and the shader-based drawing method vary independently across Launcher3 builds.
+internal fun Class<*>.booleanIconOption(name: String) =
+  declaredFields.firstOrNull {
+    it.name == name && !Modifier.isStatic(it.modifiers) &&
+      (it.type == Boolean::class.javaPrimitiveType || it.type == Boolean::class.javaObjectType)
+  }?.apply { isAccessible = true }
+
+internal fun Class<*>.drawAdaptiveIconMethod() =
+  declaredMethods.firstOrNull {
+    it.name == "drawAdaptiveIcon" && it.returnType == Void.TYPE &&
+      it.parameterTypes.toList() ==
+        listOf(Canvas::class.java, AdaptiveIconDrawable::class.java, Path::class.java)
+  }?.apply { isAccessible = true }
 
 object BaseIconFactory {
   private var clazz: Class<*>? = null

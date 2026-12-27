@@ -18,8 +18,10 @@ import android.os.UserManager
 import com.richardluo.globalIconPack.iconPack.getSC
 import com.richardluo.globalIconPack.iconPack.model.IconEntry
 import com.richardluo.globalIconPack.iconPack.source.getComponentName
+import com.richardluo.globalIconPack.utils.IconHelper
 import com.richardluo.globalIconPack.utils.Logger.log
 import com.richardluo.globalIconPack.utils.TryHookScope
+import com.richardluo.globalIconPack.utils.UnClipAdaptiveIconDrawable
 import com.richardluo.globalIconPack.utils.allMethods
 import com.richardluo.globalIconPack.utils.asType
 import com.richardluo.globalIconPack.utils.call
@@ -52,7 +54,7 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
       tryDo {
         val iconProvider =
           classOf("com.android.launcher3.icons.IconProvider", param) ?: return@tryDo fail()
-        hookCollectCC(iconProvider)
+        hookCollectCC(iconProvider, isLawnchairPackage(param.packageName))
         hookGetState(iconProvider)
 
         tryHook("hook calendar and clock change") {
@@ -178,7 +180,7 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
       .registerToScopeOrFail()
   }
 
-  private fun TryHookScope<Unit>.hookCollectCC(iconProvider: Class<*>) {
+  private fun TryHookScope<Unit>.hookCollectCC(iconProvider: Class<*>, lawnchair: Boolean) {
     val mCalendar = iconProvider.field("mCalendar")
     val mClock = iconProvider.field("mClock")
 
@@ -224,7 +226,11 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
         else -> {}
       }
 
-      return sc.getIcon(entry, density ?: 0)
+      val icon = sc.getIcon(entry, density ?: 0)
+      if (lawnchair && icon is UnClipAdaptiveIconDrawable) {
+        (icon.foreground as? IconHelper.ScaleDrawable)?.originalIcon = icon
+      }
+      return icon
     }
 
     tryHook("hookGetIcon") {

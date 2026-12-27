@@ -223,6 +223,8 @@ object IconHelper {
   }
 
   class ScaleDrawable(drawable: Drawable, private val state: CState) : DrawableWrapper(drawable) {
+    // Lawnchair can reuse both layers in a new drawable to attach a monochrome icon.
+    internal var originalIcon: UnClipAdaptiveIconDrawable? = null
 
     constructor(
       drawable: Drawable,

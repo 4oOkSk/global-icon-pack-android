@@ -8,6 +8,20 @@ import com.richardluo.globalIconPack.utils.WorldPreference
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 
+internal fun isLawnchairPackage(packageName: String) =
+  when (packageName) {
+    "app.lawnchair", "app.lawnchair.play", "app.lawnchair.debug" -> true
+    else -> false
+  }
+
+internal fun isLauncherPackage(packageName: String, configuredLauncher: String): Boolean =
+  when (packageName) {
+    "android", "com.android.systemui", "com.android.settings" -> false
+    "com.android.launcher3", Pref.PIXEL_LAUNCHER_PACKAGE.def -> true
+    else ->
+      isLawnchairPackage(packageName) || (packageName.isNotBlank() && packageName == configuredLauncher)
+  }
+
 class XposedMain : XposedModule() {
   init {
     Logger.init(this)
@@ -46,16 +60,14 @@ class XposedMain : XposedModule() {
         if (pref.get(Pref.NOTIFICATION_ICONS)) NotificationIcons() else null,
       )
     hookList.forEach { runCatching { it.onHookApp(param) }.onFailure { Logger.logE(it) } }
-    when (param.packageName) {
-      "com.android.launcher3",
-      Pref.PIXEL_LAUNCHER_PACKAGE.def,
-      pref.get(Pref.PIXEL_LAUNCHER_PACKAGE) -> hookList.forEach {
+    when {
+      isLauncherPackage(param.packageName, pref.get(Pref.PIXEL_LAUNCHER_PACKAGE)) -> hookList.forEach {
         runCatching { it.onHookPixelLauncher(param) }.onFailure { Logger.logE(it) }
       }
-      "com.android.systemui" -> hookList.forEach {
+      param.packageName == "com.android.systemui" -> hookList.forEach {
         runCatching { it.onHookSystemUI(param) }.onFailure { Logger.logE(it) }
       }
-      "com.android.settings" -> hookList.forEach {
+      param.packageName == "com.android.settings" -> hookList.forEach {
         runCatching { it.onHookSettings(param) }.onFailure { Logger.logE(it) }
       }
     }
