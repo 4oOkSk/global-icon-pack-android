@@ -4,7 +4,11 @@ This fork adds notification icon replacement and Android 17 compatibility to Glo
 
 ## Functional and runtime boundaries
 
-- **Notification icons** work on compatible System UI builds from Android 9. Enable **Notification icons** in General and select **System UI** in the LSPosed scope. Restart System UI after changing the icon pack, switching modes, editing variants, or toggling this setting. The feature covers status-bar small icons, standard notification header small icons, and Android 17 notification row app icons. Notification headers on Android 9–10 can retain the system tint. Compatible notification headers support full color on Android 11 and later. Conversation avatars, system status symbols, large icons, custom layouts, and notification payloads retain their original behavior. Missing mappings and load failures fall back to the original icon.
+- **Notification icons** require a compatible System UI. Enable **Notification icons** in General and select **System UI** in the LSPosed scope. Restart System UI after changing the icon pack, switching modes, editing variants, or toggling this setting.
+  - Android 9+ (API 28+): replace status-bar small icons. Android 9–10 leave standard notification header icons unchanged.
+  - Android 11+ (API 30+): also replace standard notification header small icons in full color.
+  - Android 17+ (API 37+): also replace notification row app icons.
+  - Conversation avatars, system status symbols, large icons, custom layouts and notification payloads retain their original behavior. Missing mappings and load failures fall back to the original icon.
 - On **Android 17**, icon resource markers apply in client processes, and the system server handles permission hooks. Notification icon loading defers lookups from the System UI main thread and Binder callbacks. Hook failures fall back to native results.
 
 ## Builds and checks
