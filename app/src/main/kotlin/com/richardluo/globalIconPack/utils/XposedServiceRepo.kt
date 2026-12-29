@@ -1,0 +1,33 @@
+package com.richardluo.globalIconPack.utils
+
+import io.github.libxposed.service.XposedService
+import io.github.libxposed.service.XposedServiceHelper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+internal fun <T : Any> MutableStateFlow<T?>.clearIfCurrent(service: T) =
+  compareAndSet(service, null)
+
+object XposedServiceRepo {
+  private val _service = MutableStateFlow<XposedService?>(null)
+  val service: StateFlow<XposedService?> = _service.asStateFlow()
+
+  private var registered = false
+
+  fun register() {
+    if (registered) return
+    registered = true
+    XposedServiceHelper.registerListener(
+      object : XposedServiceHelper.OnServiceListener {
+        override fun onServiceBind(service: XposedService) {
+          _service.value = service
+        }
+
+        override fun onServiceDied(service: XposedService) {
+          _service.clearIfCurrent(service)
+        }
+      }
+    )
+  }
+}

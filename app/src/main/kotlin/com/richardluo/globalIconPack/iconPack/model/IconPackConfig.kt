@@ -3,7 +3,6 @@ package com.richardluo.globalIconPack.iconPack.model
 import android.content.SharedPreferences
 import com.richardluo.globalIconPack.Pref
 import com.richardluo.globalIconPack.PrefEntry
-import me.zhanghai.compose.preference.Preferences
 
 data class IconPackConfig(
   val iconPackAsFallback: Boolean = Pref.ICON_PACK_AS_FALLBACK.def,
@@ -36,8 +35,6 @@ data class IconPackConfig(
 
   @Suppress("UNCHECKED_CAST")
   constructor(pref: SharedPreferences) : this(pref.all as Map<String, Any>)
-
-  constructor(pref: Preferences) : this(pref.asMap())
 }
 
 val defaultIconPackConfig = IconPackConfig()

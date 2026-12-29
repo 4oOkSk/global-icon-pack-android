@@ -11,23 +11,21 @@ import com.richardluo.globalIconPack.utils.allMethods
 import com.richardluo.globalIconPack.utils.asType
 import com.richardluo.globalIconPack.utils.classOf
 import com.richardluo.globalIconPack.utils.deoptimize
+import com.richardluo.globalIconPack.utils.exactMethods
 import com.richardluo.globalIconPack.utils.field
 import com.richardluo.globalIconPack.utils.hookCompat
 import com.richardluo.globalIconPack.utils.tryHook
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface
 
-class NoForceShape(private val drawWholeIconForTransparentBackgroundInSplashScreen: Boolean) :
-  Hook {
+class NoForceShape : Hook {
   context(xposed: XposedInterface)
   override fun onHookSystemUI(param: XposedModuleInterface.PackageReadyParam) {
     // Draw the whole icon even if the background is transparent
     // https://cs.android.com/android/platform/superproject/+/android15-qpr1-release:frameworks/base/libs/WindowManager/Shell/src/com/android/wm/shell/startingsurface/SplashscreenContentDrawer.java;l=676
-    if (drawWholeIconForTransparentBackgroundInSplashScreen) {
-      tryHook("drawWholeIconForTransparentBackgroundInSplashScreen") {
-        tryDo { hookIconColor(param) }
-        tryDo { hookBgColorTester(param) }
-      }
+    tryHook("drawWholeIconForTransparentBackgroundInSplashScreen") {
+      tryDo { hookIconColor(param) }
+      tryDo { hookBgColorTester(param) }
     }
   }
 
@@ -85,8 +83,7 @@ class NoForceShape(private val drawWholeIconForTransparentBackgroundInSplashScre
         }
         ?.apply { isAccessible = true } ?: return fail()
     colorTester
-      .allMethods("isComplexColor")
-      .filter { it.parameterCount == 0 && it.returnType == Boolean::class.javaPrimitiveType }
+      .exactMethods("isComplexColor", java.lang.Boolean.TYPE)
       .deoptimize()
       .hookCompat {
         after {
@@ -113,7 +110,7 @@ class NoForceShape(private val drawWholeIconForTransparentBackgroundInSplashScre
       ?.hookCompat {
         before {
           val icon = args[1].asType<Drawable>() ?: return@before
-          args[1] = IconHelper.makeAdaptive(icon)
+          setArg(1, IconHelper.makeAdaptive(icon))
         }
       }
   }

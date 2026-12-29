@@ -40,7 +40,7 @@ import com.richardluo.globalIconPack.xposed.ReplaceIcon.Companion.IN_SC
 import com.richardluo.globalIconPack.xposed.ReplaceIcon.Companion.SC_DEFAULT
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface
-import java.util.Calendar
+import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 
 class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
@@ -283,7 +283,7 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
               after {
                 val info = args[0].asType<ApplicationInfo>() ?: return@after
                 if (!calendars.contains(info.packageName)) return@after
-                val dayOffset = Calendar.getInstance().get(Calendar.DAY_OF_MONTH) - 1
+                val dayOffset = LocalDate.now().dayOfMonth - 1
                 val originalResult = result ?: return@after
                 result = calendarState.withDay(originalResult, dayOffset)
               }
@@ -300,7 +300,7 @@ class CalendarAndClockHook(private val clockUseFallbackMask: Boolean) : Hook {
                 val systemState = args[0].asType<String>()
                 result =
                   if (calendars.contains(args[1]))
-                    systemState + (Calendar.getInstance().get(Calendar.DAY_OF_MONTH) - 1)
+                    systemState + (LocalDate.now().dayOfMonth - 1)
                   else systemState
               }
             }

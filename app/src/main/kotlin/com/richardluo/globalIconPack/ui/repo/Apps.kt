@@ -6,9 +6,7 @@ import com.richardluo.globalIconPack.MyApplication
 import com.richardluo.globalIconPack.iconPack.source.getComponentName
 import com.richardluo.globalIconPack.ui.model.AppCompInfo
 import com.richardluo.globalIconPack.utils.Logger
-import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
@@ -17,7 +15,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
 
 object Apps {
-  @OptIn(DelicateCoroutinesApi::class)
   val flow =
     flow {
         val app = MyApplication.context
@@ -55,7 +52,7 @@ object Apps {
       }
       .flowOn(Dispatchers.IO)
       .shareIn(
-        GlobalScope,
+        MyApplication.applicationScope,
         started =
           SharingStarted.WhileSubscribed(
             stopTimeoutMillis = 60 * 1000,

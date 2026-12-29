@@ -37,12 +37,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
+import com.richardluo.globalIconPack.R
 import com.richardluo.globalIconPack.ui.formatScale
 import com.richardluo.globalIconPack.ui.parseScale
-import com.richardluo.globalIconPack.utils.consumable
-import com.richardluo.globalIconPack.utils.getValue
+import com.richardluo.globalIconPack.ui.utils.consumable
+import com.richardluo.globalIconPack.ui.utils.getValue
 import me.zhanghai.compose.preference.LocalPreferenceFlow
 import me.zhanghai.compose.preference.LocalPreferenceTheme
 import me.zhanghai.compose.preference.Preference
@@ -75,16 +77,17 @@ inline fun LazyListScope.myPreference(
 ) {
   item(key = key, contentType = "MyPreference") {
     val interactionSource = remember { MutableInteractionSource() }
+    val active = enabled(LocalPreferenceFlow.current.getValue())
     Preference(
       title = title,
       modifier =
         modifier(interactionSource)
           .then(
             onClick?.let {
-              Modifier.clickable(interactionSource, ripple(), onClick = onClick)
+              Modifier.clickable(interactionSource, ripple(), enabled = active, onClick = onClick)
             } ?: Modifier
           ),
-      enabled = enabled(LocalPreferenceFlow.current.getValue()),
+      enabled = active,
       icon = icon,
       summary = summary,
       widgetContainer = widgetContainer,
@@ -122,20 +125,8 @@ inline fun <T> LazyListScope.myListPreference(
         dismiss()
       }
     }
-    val interactionSource = remember { MutableInteractionSource() }
-    val enabled = !LocalPreferenceLock.current && enabled(LocalPreferenceFlow.current.getValue())
-    Preference(
-      title = title,
-      modifier =
-        modifier(interactionSource)
-          .then(
-            if (enabled)
-              Modifier.clickable(interactionSource, ripple()) {
-                openSelector.value = true
-              }
-            else Modifier
-          ),
-      enabled = enabled,
+    DialogPreferenceRow(
+      title, modifier, enabled, openSelector,
       icon = icon?.let { { it(value) } },
       summary = summary?.let { { it(value) } },
     )
@@ -164,29 +155,17 @@ inline fun <T, U> LazyListScope.mapListPreference(
     var valueKey by state
     val title = @Composable { title(valueKey) }
     val openSelector = rememberSaveable { mutableStateOf(false) }
-    LazyListDialog(openSelector, title, valueMap?.keys?.toList(), focusItem = { it == valueKey }) {
+    LazyListDialog(openSelector, title, valueMap?.entries?.toList(), focusItem = { it.key == valueKey }) {
       pos,
-      key,
+      entry,
       dismiss ->
-      item(pos, key, valueMap!!.getValue(key), valueKey) {
-        valueKey = key
+      item(pos, entry.key, entry.value, valueKey) {
+        valueKey = entry.key
         dismiss()
       }
     }
-    val interactionSource = remember { MutableInteractionSource() }
-    val enabled = !LocalPreferenceLock.current && enabled(LocalPreferenceFlow.current.getValue())
-    Preference(
-      title = title,
-      modifier =
-        modifier(interactionSource)
-          .then(
-            if (enabled)
-              Modifier.clickable(interactionSource, ripple()) {
-                openSelector.value = true
-              }
-            else Modifier
-          ),
-      enabled = enabled,
+    DialogPreferenceRow(
+      title, modifier, enabled, openSelector,
       icon = icon?.let { { it(valueKey) } },
       summary = summary?.let { { it(valueKey, valueMap?.get(valueKey)) } },
     )
@@ -212,24 +191,33 @@ inline fun <T> LazyListScope.dialogPreference(
     val title = @Composable { title(value) }
     val openDialog = rememberSaveable { mutableStateOf(false) }
     CustomDialog(openDialog, title = title) { content(state) { openDialog.value = false } }
-    val interactionSource = remember { MutableInteractionSource() }
-    val enabled = !LocalPreferenceLock.current && enabled(LocalPreferenceFlow.current.getValue())
-    Preference(
-      title = title,
-      modifier =
-        modifier(interactionSource)
-          .then(
-            if (enabled)
-              Modifier.clickable(interactionSource, ripple()) {
-                openDialog.value = true
-              }
-            else Modifier
-          ),
-      enabled = enabled,
+    DialogPreferenceRow(
+      title, modifier, enabled, openDialog,
       icon = icon?.let { { it(value) } },
       summary = summary?.let { { it(value) } },
     )
   }
+}
+
+@PublishedApi
+@Composable
+internal inline fun DialogPreferenceRow(
+  noinline title: @Composable () -> Unit,
+  crossinline modifier: @Composable (InteractionSource) -> Modifier,
+  crossinline enabled: (Preferences) -> Boolean,
+  open: MutableState<Boolean>,
+  noinline icon: @Composable (() -> Unit)?,
+  noinline summary: @Composable (() -> Unit)?,
+) {
+  val interaction = remember { MutableInteractionSource() }
+  val active = !LocalPreferenceLock.current && enabled(LocalPreferenceFlow.current.getValue())
+  Preference(
+    title = title,
+    modifier = modifier(interaction).clickable(interaction, ripple(), enabled = active) { open.value = true },
+    enabled = active,
+    icon = icon,
+    summary = summary,
+  )
 }
 
 inline fun LazyListScope.mySliderPreference(
@@ -253,7 +241,6 @@ inline fun LazyListScope.mySliderPreference(
   noinline icon: @Composable ((Float) -> Unit)? = null,
   noinline summary: @Composable ((Float) -> Unit)? = null,
   noinline valueToText: ((Float) -> String)? = null,
-  noinline textToValue: ((String) -> Float?)? = null,
 ) {
   item(key = key, contentType = "MySliderPreference") {
     val state = rememberState()
@@ -272,7 +259,6 @@ inline fun LazyListScope.mySliderPreference(
       summary = summary?.let { { it(sliderValue) } },
       valueRange = valueRange,
       valueToText = valueToText,
-      textToValue = textToValue,
     )
   }
 }
@@ -290,11 +276,11 @@ fun MySliderPreference(
   summary: @Composable (() -> Unit)? = null,
   valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
   valueToText: ((Float) -> String)? = null,
-  textToValue: ((String) -> Float?)? = null,
 ) {
   val dialogState = remember { mutableStateOf(false) }
   val formatValue = valueToText ?: ::formatScale
   val context = LocalContext.current
+  val resources = LocalResources.current
 
   Preference(
     title = title,
@@ -340,12 +326,10 @@ fun MySliderPreference(
       keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
       onCancel = { dialogState.value = false },
     ) { input ->
-      val value = if (textToValue == null) parseScale(input.toString(), valueRange)
-      else runCatching { textToValue(input.toString()) }.getOrNull()
-        ?.takeIf { it.isFinite() && it in valueRange }
+      val value = parseScale(input.toString(), valueRange)
       if (value == null) {
         val range = "${formatValue(valueRange.start)}–${formatValue(valueRange.endInclusive)}"
-        Toast.makeText(context, "Enter a number between $range.", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, resources.getString(R.string.invalid_range, range), Toast.LENGTH_LONG).show()
       } else {
         onValueChange(value)
         state.value = value
@@ -413,7 +397,7 @@ fun MySwitchPreference(
         thumbContent = {
           Icon(
             if (value) Icons.Outlined.Check else Icons.Outlined.Close,
-            "Thumb",
+            null,
             modifier = Modifier.size(SwitchDefaults.IconSize),
           )
         },

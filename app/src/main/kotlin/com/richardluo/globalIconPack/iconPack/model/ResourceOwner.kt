@@ -27,21 +27,18 @@ open class ResourceOwner(val context: Application, protected val pack: String) {
     ResourceSnapshot(context.packageManager.getResourcesForApplication(pack))
   private var refresh: ((onRefreshed: (() -> Unit)?) -> Unit)? = null
 
-  protected var res: Resources
-    get() = snapshot.res
-    set(value) {
-      val current = snapshot
-      snapshot = ResourceSnapshot(value, current.generation + 1)
-    }
+  protected val res: Resources get() = snapshot.res
 
   context(xposed: XposedInterface)
   protected fun configureFallback(config: IconPackConfig, settings: FallbackSettings?) {
     val monitor = ThemeColorMonitor(context)
     fun newSnapshot(resources: Resources, generation: Int): ResourceSnapshot {
-      val fallback = FallbackOwner(config, settings) { name ->
-        val id = drawableId(resources, name)
-        if (id == 0) null else OriginalResources.getDrawableForDensity(resources, id, 0, null)
-      }.iconFallback
+      val fallback = settings?.takeIf { config.iconFallback }?.let { fs ->
+        IconFallback(fs, { name ->
+          val id = drawableId(resources, name)
+          if (id == 0) null else OriginalResources.getDrawableForDensity(resources, id, 0, null)
+        }, config).orNullIfEmpty()
+      }
       return ResourceSnapshot(resources, generation, fallback)
     }
 
@@ -51,13 +48,9 @@ open class ResourceOwner(val context: Application, protected val pack: String) {
         val current = snapshot
         val resources = context.packageManager.getResourcesForApplication(pack)
         snapshot = newSnapshot(resources, current.generation + 1)
-        logD("resource updated")
+        logD { "resource updated" }
       }
     }
-  }
-
-  protected fun refreshResourcesIfChanged() {
-    refresh?.invoke(null)
   }
 
   internal fun refreshAfterConfiguration(onRefreshed: () -> Unit) {
@@ -68,26 +61,18 @@ open class ResourceOwner(val context: Application, protected val pack: String) {
 
   @SuppressLint("DiscouragedApi")
   private fun drawableId(resources: Resources, name: String) =
-    resources.getIdentifier(name, "drawable", pack)
+    resources.getIdentifier(name, "drawable", pack).takeIf { it != 0 }
+      ?: resources.getIdentifier(name, "mipmap", pack)
 
   private fun getIdByName(current: ResourceSnapshot, name: String): Int =
     current.idCache.getOrPut(name) { drawableId(current.res, name) }
-
-  fun getIdByName(name: String): Int = getIdByName(snapshot, name)
-
-  context(xposed: XposedInterface)
-  fun getIconById(id: Int, iconDpi: Int): Drawable? =
-    getIconById(snapshot, id, iconDpi)
 
   context(xposed: XposedInterface)
   private fun getIconById(current: ResourceSnapshot, id: Int, iconDpi: Int): Drawable? =
     if (id == 0) null else OriginalResources.getDrawableForDensity(current.res, id, iconDpi, null)
 
   context(xposed: XposedInterface)
-  fun getIconByName(name: String, iconDpi: Int): Drawable? = getResolvedIcon(name, 0, iconDpi)
-
-  context(xposed: XposedInterface)
-  internal fun getResolvedIcon(name: String, id: Int, iconDpi: Int): Drawable? =
+  private fun getResolvedIcon(name: String, id: Int, iconDpi: Int): Drawable? =
     getResolvedIcon(snapshot, name, id, iconDpi)
 
   context(xposed: XposedInterface)
@@ -111,6 +96,8 @@ open class ResourceOwner(val context: Application, protected val pack: String) {
         val owner = try {
           current.resourceOwners.getOrPut(entryPack) { ResourceOwner(context, entryPack) }
         } catch (_: PackageManager.NameNotFoundException) {
+          return@resolve null
+        } catch (_: SecurityException) {
           return@resolve null
         }
         owner.getResolvedIcon(name, if (current.generation == 0) id else 0, iconDpi)

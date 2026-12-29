@@ -10,6 +10,8 @@ class BitmapCache {
 
   @Volatile private var cached: CachedBitmap? = null
 
+  fun invalidate() { cached = null }
+
   fun getBitmap(bounds: Rect, draw: Canvas.() -> Unit): Bitmap? {
     val width = bounds.width()
     val height = bounds.height()

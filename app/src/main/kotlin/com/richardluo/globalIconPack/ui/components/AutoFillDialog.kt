@@ -79,13 +79,13 @@ fun AutoFillDialog(vm: AutoFillState = rememberAutoFillState(), onOk: (List<Stri
             IconPackItemContent(vm.basePack, baseApp)
           }
         }
-        itemsIndexed(vm.packs, key = { _, it -> it }) { i, it ->
+        itemsIndexed(vm.packs, key = { _, it -> it }) { _, pack ->
           var width by remember { mutableIntStateOf(1) }
           val offsetX = remember { Animatable(0f) }
           ReorderableItem(
             reorderableLazyListState,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            key = it,
+            key = pack,
           ) { isDragging ->
             val elevation by
               animateDpAsState(
@@ -106,7 +106,7 @@ fun AutoFillDialog(vm: AutoFillState = rememberAutoFillState(), onOk: (List<Stri
                     onDragStopped = {
                       if (offsetX.value <= -width / 3f) {
                         offsetX.animateTo(-width.toFloat())
-                        vm.removePack(i)
+                        vm.removePack(pack)
                       } else offsetX.animateTo(0f)
                     },
                   ),
@@ -119,12 +119,12 @@ fun AutoFillDialog(vm: AutoFillState = rememberAutoFillState(), onOk: (List<Stri
                   Modifier.height(IntrinsicSize.Min).padding(horizontal = 8.dp, vertical = 8.dp)
               ) {
                 Box(modifier = Modifier.weight(1f)) {
-                  IconPackItemContent(it, apps[it] ?: return@Row)
+                  IconPackItemContent(pack, apps[pack] ?: return@Row)
                 }
                 Icon(
                   modifier = Modifier.fillMaxHeight().draggableHandle(),
                   imageVector = Icons.Outlined.DragIndicator,
-                  contentDescription = "reorder",
+                  contentDescription = stringResource(R.string.reorder_pack),
                 )
               }
             }

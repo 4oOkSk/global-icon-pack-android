@@ -11,8 +11,8 @@ import com.richardluo.globalIconPack.Pref
 import com.richardluo.globalIconPack.R
 import com.richardluo.globalIconPack.get
 import com.richardluo.globalIconPack.iconPack.IconPackDB
-import com.richardluo.globalIconPack.iconPack.IconPackDB.GetAllIconsCol
-import com.richardluo.globalIconPack.iconPack.IconPackDB.GetIconCol
+import com.richardluo.globalIconPack.iconPack.IconPackStore.GetAllIconsCol
+import com.richardluo.globalIconPack.iconPack.IconPackStore.GetIconCol
 import com.richardluo.globalIconPack.iconPack.getBlob
 import com.richardluo.globalIconPack.iconPack.getInt
 import com.richardluo.globalIconPack.iconPack.getString
@@ -37,26 +37,28 @@ import com.richardluo.globalIconPack.ui.model.VariantIcon
 import com.richardluo.globalIconPack.ui.model.VariantPackIcon
 import com.richardluo.globalIconPack.ui.model.to
 import com.richardluo.globalIconPack.ui.repo.Apps
-import com.richardluo.globalIconPack.utils.ContextVM
-import com.richardluo.globalIconPack.utils.ILoadable
-import com.richardluo.globalIconPack.utils.Loadable
+import com.richardluo.globalIconPack.ui.utils.ContextVM
+import com.richardluo.globalIconPack.ui.utils.ILoadable
+import com.richardluo.globalIconPack.ui.utils.Loadable
+import com.richardluo.globalIconPack.ui.utils.runCatchingToast
 import com.richardluo.globalIconPack.utils.Logger
 import com.richardluo.globalIconPack.utils.SingletonManager.get
 import com.richardluo.globalIconPack.utils.WorldPreference
 import com.richardluo.globalIconPack.utils.get
 import com.richardluo.globalIconPack.utils.map
-import com.richardluo.globalIconPack.utils.runCatchingToast
 import com.richardluo.globalIconPack.utils.unflattenFromString
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,7 +68,7 @@ class IconVariantVM(context: Application) :
   ContextVM(context), IAppsFilter by AppsFilter(), IconsHolder, ILoadable by Loadable() {
   private val iconPackCache by get { createIconPackCacheWithThemeAware(context) }
   private val iconCache by get { createIconCacheWithThemeAware(context) }
-  private val fallbackIconCache = IconCache(context)
+  private val fallbackIconCache = IconCache(context, factor = 8)
   private val iconPackDB by get { IconPackDB(context) }
 
   val iconPack = iconPackCache[WorldPreference.getInApp().get(Pref.ICON_PACK)]
@@ -76,15 +78,18 @@ class IconVariantVM(context: Application) :
   override val currentIconPack
     get() = iconPack
 
-  private val iconFallback =
+  private val iconFallback = viewModelScope.async(Dispatchers.IO) {
     iconPackDB
       .getFallbackSettings(pack)
       .useFirstRow { FallbackSettings.from(it.getBlob(0)) }
       ?.let { IconFallback(it, iconPack::getIcon, defaultIconPackConfig) }
       ?.orNullIfEmpty()
+  }
   private val iconPackConfig = IconPackConfig(WorldPreference.getInApp())
 
-  override val updateFlow: Flow<Unit> = iconPackDB.iconsUpdateFlow.map { Unit }.onStart { emit(Unit) }
+  override val updateFlow: Flow<Unit> = flow {
+    emitAll(iconPackDB.iconsUpdateFlow.map { Unit })
+  }.flowOn(Dispatchers.IO)
 
   private val icons =
     combine(Apps.flow, updateFlow) { apps, _ ->
@@ -99,9 +104,8 @@ class IconVariantVM(context: Application) :
     createFilteredIconsFlow(icons).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
   val modified =
-    iconPackDB.modifiedUpdateFlow
+    flow { emitAll(iconPackDB.modifiedUpdateFlow) }
       .map { iconPackDB.isPackModified(pack) }
-      .onStart { emit(iconPackDB.isPackModified(pack)) }
       .flowOn(Dispatchers.IO)
       .stateIn(viewModelScope, SharingStarted.Lazily, false)
 
@@ -110,7 +114,7 @@ class IconVariantVM(context: Application) :
   }
 
   override fun onCleared() {
-    fallbackIconCache.unregisterClearOnThemeChange()
+    fallbackIconCache.close()
   }
 
   private fun loadSourcePack(source: String) =
@@ -158,7 +162,7 @@ class IconVariantVM(context: Application) :
       override suspend fun loadImage(): ImageBitmap =
         if (compIcon.entry != null) iconCache.loadPackIcon(compIcon.entry)
         else
-          fallbackIconCache.loadFallbackIcon(compIcon.info, iconFallback, iconPack, iconPackConfig)
+          fallbackIconCache.loadFallbackIcon(compIcon.info, iconFallback.await(), iconPack, iconPackConfig)
     }
 
   fun restoreDefault() {
@@ -172,8 +176,6 @@ class IconVariantVM(context: Application) :
       runCatchingToast(context) {
         val packageName = info.componentName.packageName
         iconPackDB.restorePackForPackage(iconPack, packageName)
-        // Shortcuts
-        iconPackDB.restorePackForPackage(iconPack, "$packageName@")
       }
     }
   }
@@ -199,7 +201,7 @@ class IconVariantVM(context: Application) :
       runCatchingToast(context) {
         when (icon) {
           is OriginalIcon -> iconPackDB.deleteIcon(pack, cn)
-          is VariantPackIcon -> iconPackDB.insertOrUpdateIcon(pack, cn, icon.entry, icon.pack)
+          is VariantPackIcon -> iconPackDB.editVariants(pack) { save(cn, icon.entry, icon.pack) }
         }
       }
     }
@@ -214,12 +216,12 @@ class IconVariantVM(context: Application) :
           val snapshot = icons.filterNotNull().first()
           val sources = selectedPacks.associateWith(::loadSourcePack)
           val availablePacks = sources.values.filterNotNull()
-          if (availablePacks.isNotEmpty()) iconPackDB.transaction {
+          if (availablePacks.isNotEmpty()) iconPackDB.editVariants(pack) {
             snapshot.forEach { group ->
               group.filter { it.entry == null }.forEach { (info) ->
                 val cn = info.componentName
-                availablePacks.firstNotNullOfOrNull { source ->
-                  source.getIconEntry(cn)?.also { insertOrUpdateIcon(pack, cn, it, source) }
+                availablePacks.any { source ->
+                  source.getIconEntry(cn)?.let { save(cn, it, source) } == true
                 }
               }
             }
@@ -239,7 +241,7 @@ class IconVariantVM(context: Application) :
             group.map { it.info.componentName.packageName }
           }.distinct()
           val output = context.contentResolver.openOutputStream(uri, "wt")
-            ?: throw IOException("Unable to open the export file.")
+            ?: throw IOException(context.getString(R.string.export_failed))
           output.use { stream ->
             val xml = Xml.newSerializer()
             xml.setOutput(stream, "UTF-8")
@@ -277,14 +279,14 @@ class IconVariantVM(context: Application) :
         val missingPacks = withContext(Dispatchers.IO) {
           val sources = mutableMapOf<String, IconPack?>()
           val input = context.contentResolver.openInputStream(uri)
-            ?: throw IOException("Unable to open the import file.")
+            ?: throw IOException(context.getString(R.string.import_failed))
           input.use { stream ->
             val parser = Xml.newPullParser()
             parser.setInput(stream, "UTF-8")
-            iconPackDB.transaction {
+            iconPackDB.editVariants(pack) {
               while (parser.next() != XmlPullParser.END_DOCUMENT) {
                 if (parser.eventType != XmlPullParser.START_TAG) continue
-                val cn = parser["component"]?.let(::parseExportedComponent) ?: continue
+                val cn = parser["component"]?.let(::unflattenFromString) ?: continue
                 val entry = when (parser.name) {
                   "item" -> NormalIconEntry(parser["drawable"] ?: continue)
                   "calendar" -> CalendarIconEntry(parser["prefix"] ?: continue)
@@ -293,7 +295,7 @@ class IconVariantVM(context: Application) :
                 val source = parser["pack"].orEmpty()
                 if (!sources.containsKey(source)) sources[source] = loadSourcePack(source)
                 val sourcePack = sources[source] ?: continue
-                insertOrUpdateIcon(pack, cn, entry, sourcePack)
+                save(cn, entry, sourcePack)
               }
             }
           }
@@ -308,15 +310,8 @@ class IconVariantVM(context: Application) :
   private fun showMissingPacks(packs: Set<String>) {
     if (packs.isEmpty()) return
     val names = packs.joinToString()
-    Toast.makeText(context, "Unavailable icon packs were skipped ($names).", Toast.LENGTH_LONG)
+    Toast.makeText(context, context.getString(R.string.unavailable_packs, names), Toast.LENGTH_LONG)
       .show()
   }
 
-  private fun parseExportedComponent(value: String): ComponentName? {
-    val separator = value.indexOf('/')
-    if (separator > 0 && value[separator - 1] == '@') {
-      return ComponentName(value.substring(0, separator), value.substring(separator + 1))
-    }
-    return unflattenFromString(value)
-  }
 }

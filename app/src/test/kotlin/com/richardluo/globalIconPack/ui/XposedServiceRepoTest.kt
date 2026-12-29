@@ -1,6 +1,6 @@
 package com.richardluo.globalIconPack.ui
 
-import com.richardluo.globalIconPack.ui.repo.clearIfCurrent
+import com.richardluo.globalIconPack.utils.clearIfCurrent
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

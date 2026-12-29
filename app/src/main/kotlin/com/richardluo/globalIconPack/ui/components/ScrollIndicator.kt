@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,7 +37,7 @@ fun <T : ScrollableState> ScrollIndicator(
   val darkTheme = isSystemInDarkTheme()
   val offset = 4f
   val paint =
-    remember(darkTheme) {
+    remember(darkTheme, radius) {
       Paint().apply {
         color = if (darkTheme) Color.Black else Color.DarkGray
         style = PaintingStyle.Stroke
@@ -46,9 +45,9 @@ fun <T : ScrollableState> ScrollIndicator(
       }
     }
 
-  val animatedTopShadow by
+  val animatedTopShadow =
     animateFloatAsState(targetValue = if (state.canScrollBackward) 1f else 0f)
-  val animatedBottomShadow by
+  val animatedBottomShadow =
     animateFloatAsState(targetValue = if (state.canScrollForward) 1f else 0f)
 
   Box(
@@ -130,12 +129,12 @@ fun <T : ScrollableState> ScrollIndicator(
           drawContent()
           drawIntoCanvas {
             it.run {
-              if (animatedTopShadow != 0f)
-                drawPath(topShadowPath, paint.apply { strokeWidth = offset * animatedTopShadow })
-              if (animatedBottomShadow != 0f)
+              if (animatedTopShadow.value != 0f)
+                drawPath(topShadowPath, paint.apply { strokeWidth = offset * animatedTopShadow.value })
+              if (animatedBottomShadow.value != 0f)
                 drawPath(
                   bottomShadowPath,
-                  paint.apply { strokeWidth = offset * animatedBottomShadow },
+                  paint.apply { strokeWidth = offset * animatedBottomShadow.value },
                 )
             }
           }

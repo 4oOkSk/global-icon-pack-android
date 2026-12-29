@@ -4,7 +4,6 @@ package com.richardluo.globalIconPack.utils
 
 import android.content.SharedPreferences
 import com.richardluo.globalIconPack.BuildConfig
-import com.richardluo.globalIconPack.ui.repo.XposedServiceRepo
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.service.XposedService
 

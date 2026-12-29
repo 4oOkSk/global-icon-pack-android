@@ -104,15 +104,14 @@ fun Modifier.shimmer(): Modifier {
           RepeatMode.Restart,
         ),
     )
-  val brush =
-    Brush.linearGradient(
-      colors = listOf(Color.LightGray.copy(alpha = 0.8f), Color.LightGray.copy(alpha = 0.4f)),
-      start = Offset(translateAnimation, translateAnimation),
-      end = Offset(translateAnimation + 100f, translateAnimation + 100f),
-      tileMode = TileMode.Mirror,
-    )
-
   return drawBehind {
+    val brush =
+      Brush.linearGradient(
+        colors = listOf(Color.LightGray.copy(alpha = 0.8f), Color.LightGray.copy(alpha = 0.4f)),
+        start = Offset(translateAnimation, translateAnimation),
+        end = Offset(translateAnimation + 100f, translateAnimation + 100f),
+        tileMode = TileMode.Mirror,
+      )
     drawRoundRect(brush, cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()))
   }
 }

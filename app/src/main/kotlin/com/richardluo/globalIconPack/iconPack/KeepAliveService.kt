@@ -1,6 +1,5 @@
 package com.richardluo.globalIconPack.iconPack
 
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -25,7 +24,6 @@ class KeepAliveService : Service() {
       }
     }
 
-    @SuppressLint("ImplicitSamInstance")
     fun stopForeground(context: Context) {
       context.stopService(Intent(context, KeepAliveService::class.java))
     }
@@ -36,14 +34,14 @@ class KeepAliveService : Service() {
     val builder: Notification.Builder =
       Notification.Builder(this, CHANNEL_ID)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle("Providing icon pack to hooked apps")
+        .setContentTitle(getString(R.string.provider_running))
         .setAutoCancel(true)
     startForeground(1, builder.build())
     return START_STICKY
   }
 
   private fun createNotificationChannel() {
-    val name = "Icon pack provider"
+    val name = getString(R.string.provider_channel)
     val importance = NotificationManager.IMPORTANCE_NONE
     val channel = NotificationChannel(CHANNEL_ID, name, importance)
     val notificationManager = getSystemService(NotificationManager::class.java)

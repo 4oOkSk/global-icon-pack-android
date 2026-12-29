@@ -5,6 +5,7 @@ import com.richardluo.globalIconPack.Pref
 import com.richardluo.globalIconPack.get
 import com.richardluo.globalIconPack.utils.Logger
 import com.richardluo.globalIconPack.utils.WorldPreference
+import com.richardluo.globalIconPack.utils.runSafe
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 
@@ -43,33 +44,32 @@ class XposedMain : XposedModule() {
     if (param.packageName == BuildConfig.APPLICATION_ID || param.packageName == "android") return
 
     val pref = runCatching { WorldPreference.get() }.getOrElse { Logger.logE(it); return }
-    val hookList =
-      listOfNotNull(
-        ReplaceIcon(
-          pref.get(Pref.SHORTCUT),
-          pref.get(Pref.FORCE_ACTIVITY_ICON_FOR_TASK),
-          pref.get(Pref.NON_ADAPTIVE_SCALE),
-          pref.get(Pref.FORCE_MONOCHROME),
-        ),
-        NoForceShape(true),
-        if (pref.get(Pref.NO_SHADOW)) NoShadow() else null,
-        if (pref.get(Pref.FORCE_LOAD_CLOCK_AND_CALENDAR))
-          CalendarAndClockHook(pref.get(Pref.CLOCK_USE_FALLBACK_MASK))
-        else null,
-        if (pref.get(Pref.RELOAD_ICON_ON_THEME_CHANGE)) ReloadIconOnThemeChange() else null,
-        if (pref.get(Pref.NOTIFICATION_ICONS)) NotificationIcons() else null,
-      )
-    hookList.forEach { runCatching { it.onHookApp(param) }.onFailure { Logger.logE(it) } }
-    when {
-      isLauncherPackage(param.packageName, pref.get(Pref.PIXEL_LAUNCHER_PACKAGE)) -> hookList.forEach {
-        runCatching { it.onHookPixelLauncher(param) }.onFailure { Logger.logE(it) }
-      }
-      param.packageName == "com.android.systemui" -> hookList.forEach {
-        runCatching { it.onHookSystemUI(param) }.onFailure { Logger.logE(it) }
-      }
-      param.packageName == "com.android.settings" -> hookList.forEach {
-        runCatching { it.onHookSettings(param) }.onFailure { Logger.logE(it) }
+    val launcher = isLauncherPackage(param.packageName, pref.get(Pref.PIXEL_LAUNCHER_PACKAGE))
+    val systemUI = param.packageName == "com.android.systemui"
+    val settings = param.packageName == "com.android.settings"
+    val replace = ReplaceIcon(
+      pref.get(Pref.SHORTCUT),
+      pref.get(Pref.FORCE_ACTIVITY_ICON_FOR_TASK),
+      pref.get(Pref.NON_ADAPTIVE_SCALE),
+      pref.get(Pref.FORCE_MONOCHROME),
+    )
+    runSafe { replace.onHookApp(param) }
+    if (!launcher && !systemUI && !settings) return
+    fun install(hook: Hook) = runSafe {
+      when {
+        launcher -> hook.onHookPixelLauncher(param)
+        systemUI -> hook.onHookSystemUI(param)
+        settings -> hook.onHookSettings(param)
       }
     }
+    install(replace)
+    if (systemUI || settings) install(NoForceShape())
+    if (pref.get(Pref.NO_SHADOW)) install(NoShadow())
+    if (launcher) {
+      if (pref.get(Pref.FORCE_LOAD_CLOCK_AND_CALENDAR))
+        install(CalendarAndClockHook(pref.get(Pref.CLOCK_USE_FALLBACK_MASK)))
+      if (pref.get(Pref.RELOAD_ICON_ON_THEME_CHANGE)) install(ReloadIconOnThemeChange())
+    }
+    if (systemUI && pref.get(Pref.NOTIFICATION_ICONS)) install(NotificationIcons())
   }
 }

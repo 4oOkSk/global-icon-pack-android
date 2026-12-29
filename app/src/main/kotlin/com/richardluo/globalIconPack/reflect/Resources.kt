@@ -13,6 +13,8 @@ import java.lang.reflect.Field
 import java.lang.reflect.Method
 
 object Resources {
+  @Volatile private var origin: XposedInterface.Invoker<*, Method>? = null
+
   val getDrawableForDensityM: Method? by lazy {
     Resources::class
       .java
@@ -32,9 +34,9 @@ object Resources {
     theme: Theme?,
   ): Drawable? {
     return runCatching {
-      xposed
-        .getInvoker(getDrawableForDensityM ?: return null)
-        .setType(XposedInterface.Invoker.Type.ORIGIN)
+      val invoker = origin ?: xposed.getInvoker(getDrawableForDensityM ?: return null)
+        .setType(XposedInterface.Invoker.Type.ORIGIN).also { origin = it }
+      invoker
         .invoke(
           thisObj,
           resId,

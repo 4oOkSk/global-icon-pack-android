@@ -142,7 +142,7 @@ fun WithSearch(
         ) {
           IconButtonWithTooltip(
             Icons.AutoMirrored.Outlined.ArrowBack,
-            "Back",
+            stringResource(R.string.navigate_back),
             IconButtonStyle.None,
             onClick = ::closeSearchBar,
           )

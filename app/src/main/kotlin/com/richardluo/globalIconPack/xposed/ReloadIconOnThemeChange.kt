@@ -40,57 +40,22 @@ class ReloadIconOnThemeChange : Hook {
     val bitmapInfo = classOf("com.android.launcher3.icons.BitmapInfo", param) ?: return
     val iconF = bitmapInfo.field("icon") ?: return
 
-    runSafe {
-      val launcherActivityCachingLogicC =
-        classOf("com.android.launcher3.icons.cache.LauncherActivityCachingLogic", param)
-          ?: return@runSafe
-      launcherActivityCachingLogicC.method("loadIcon")?.hook {
-        return@hook after {
+    fun Method.trackLoads() {
+      hook {
+        after {
           if (reloading.get() == true) return@after
           bitmapPackageNameMap[it ?: return@after] =
-            LoadIcon(
-              executable.asType() ?: return@after,
-              thisObject,
-              args.toTypedArray(),
-            )
+            LoadIcon(executable.asType() ?: return@after, thisObject, args.toTypedArray())
         }
       }
     }
 
-    runSafe {
-      val appInfoCachingLogicC =
-        classOf("com.android.launcher3.icons.cache.AppInfoCachingLogic", param) ?: return@runSafe
-      val loadIconM = appInfoCachingLogicC.method("loadIcon") ?: return@runSafe
-      loadIconM.hook {
-        return@hook after {
-          if (reloading.get() == true) return@after
-          bitmapPackageNameMap[it ?: return@after] =
-            LoadIcon(
-              executable.asType() ?: return@after,
-              thisObject,
-              args.toTypedArray(),
-            )
-        }
-      }
+    for (logic in listOf("LauncherActivityCachingLogic", "AppInfoCachingLogic")) {
+      runSafe { classOf("com.android.launcher3.icons.cache.$logic", param)?.method("loadIcon")?.trackLoads() }
     }
-
-    // Nothing OS
-    runSafe {
-      if (param.packageName != "com.nothing.launcher") return@runSafe
-      val iconCache = classOf("com.android.launcher3.icons.IconCache", param)
-
-      val iconCacheSuperC = iconCache?.superclass ?: return@runSafe
-      iconCacheSuperC.method("getAppIconInfo", null, ApplicationInfo::class.java)?.hook {
-        return@hook after {
-          if (reloading.get() == true) return@after
-          bitmapPackageNameMap[it ?: return@after] =
-            LoadIcon(
-              executable.asType() ?: return@after,
-              thisObject,
-              args.toTypedArray(),
-            )
-        }
-      }
+    if (param.packageName == "com.nothing.launcher") runSafe {
+      classOf("com.android.launcher3.icons.IconCache", param)?.superclass
+        ?.method("getAppIconInfo", null, ApplicationInfo::class.java)?.trackLoads()
     }
 
     bitmapInfo
@@ -114,7 +79,7 @@ class ReloadIconOnThemeChange : Hook {
               val icon = iconF.get(replacement) ?: return@synchronized
               iconF.set(thisObject, icon)
               loadIcon.themeSig = signature
-              logD("changed com.android.launcher3.icons.BitmapInfo.newIcon")
+              logD { "changed com.android.launcher3.icons.BitmapInfo.newIcon" }
             }
           }.onFailure { logE(it) }
         }

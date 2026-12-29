@@ -27,23 +27,13 @@ data class LookupResult(val status: LookupStatus, val id: Int? = null) {
 }
 
 interface Source {
-  fun updateResources()
+  fun lookupId(cn: ComponentName): LookupResult
 
-  fun getId(cn: ComponentName): Int?
-
-  fun getId(cnList: List<ComponentName>): List<Int?>
-
-  fun lookupId(cn: ComponentName): LookupResult =
-    getId(cn)?.let(LookupResult::found) ?: LookupResult.NotFound
-
-  fun lookupIds(cnList: List<ComponentName>): List<LookupResult> =
-    getId(cnList).map { it?.let(LookupResult::found) ?: LookupResult.NotFound }
+  fun lookupIds(cnList: List<ComponentName>): List<LookupResult> = cnList.map(::lookupId)
 
   fun getResourceGeneration(): Int = 0
 
   fun getIconEntry(id: Int): IconEntry?
-
-  fun getIconEntry(cn: ComponentName) = getId(cn)?.let { getIconEntry(it) }
 
   context(xposed: XposedInterface)
   fun getIconNotAdaptive(entry: IconEntry, iconDpi: Int = 0): Drawable?
@@ -54,9 +44,6 @@ interface Source {
 
   context(xposed: XposedInterface)
   fun getIcon(id: Int, iconDpi: Int) = getIconEntry(id)?.let { getIcon(it, iconDpi) }
-
-  context(xposed: XposedInterface)
-  fun getIcon(name: String, iconDpi: Int = 0): Drawable?
 
   context(xposed: XposedInterface)
   fun genIconFrom(baseIcon: Drawable): Drawable

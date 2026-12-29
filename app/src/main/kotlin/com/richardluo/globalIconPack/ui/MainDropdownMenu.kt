@@ -30,9 +30,10 @@ import com.richardluo.globalIconPack.ui.components.CustomSnackbarVisuals
 import com.richardluo.globalIconPack.ui.components.IconButtonWithTooltip
 import com.richardluo.globalIconPack.ui.components.MyDropdownMenu
 import com.richardluo.globalIconPack.ui.components.SnackbarType
+import com.richardluo.globalIconPack.ui.utils.msg
 import com.richardluo.globalIconPack.utils.Logger.TAG
 import com.richardluo.globalIconPack.utils.WorldPreference
-import com.richardluo.globalIconPack.utils.msg
+import com.richardluo.globalIconPack.utils.isAndroidPackageName
 import com.topjohnwu.superuser.Shell
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -94,10 +95,10 @@ fun MainDropdownMenu(snackbarState: SnackbarHostState) {
         runCommands {
           val launcher = WorldPreference.getInApp().get(Pref.PIXEL_LAUNCHER_PACKAGE)
           if (!isAndroidPackageName(launcher)) {
-            return@runCommands "Invalid launcher package name."
+            return@runCommands res.getString(R.string.invalid_launcher)
           }
           val userDataRoot = context.dataDir.parentFile
-            ?: return@runCommands "Unable to resolve user data directory."
+            ?: return@runCommands res.getString(R.string.invalid_data_dir)
           val appDir = File(userDataRoot, launcher).path
           val dbDir = "$appDir/databases"
           val files = sqliteFiles("$dbDir/app_icons.db")
@@ -137,7 +138,7 @@ fun MainDropdownMenu(snackbarState: SnackbarHostState) {
     )
     HorizontalDivider()
     DropdownMenuItem(
-      leadingIcon = { Icon(Icons.Outlined.Language, "localization") },
+      leadingIcon = { Icon(Icons.Outlined.Language, null) },
       text = { Text(stringResource(R.string.mainMenu_openCrowdin)) },
       onClick = {
         context.startActivity(
@@ -147,7 +148,7 @@ fun MainDropdownMenu(snackbarState: SnackbarHostState) {
       },
     )
     DropdownMenuItem(
-      leadingIcon = { Icon(Icons.Outlined.Code, "Github") },
+      leadingIcon = { Icon(Icons.Outlined.Code, null) },
       text = { Text(stringResource(R.string.mainMenu_openGithub)) },
       onClick = {
         context.startActivity(
@@ -160,7 +161,7 @@ fun MainDropdownMenu(snackbarState: SnackbarHostState) {
       },
     )
     DropdownMenuItem(
-      leadingIcon = { Icon(Icons.Outlined.Coffee, "kofi") },
+      leadingIcon = { Icon(Icons.Outlined.Coffee, null) },
       text = { Text(stringResource(R.string.mainMenu_buyMeACoffee)) },
       onClick = {
         context.startActivity(Intent(Intent.ACTION_VIEW, "https://ko-fi.com/richardluo".toUri()))

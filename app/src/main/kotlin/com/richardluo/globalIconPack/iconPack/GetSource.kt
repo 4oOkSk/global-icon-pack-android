@@ -2,7 +2,6 @@ package com.richardluo.globalIconPack.iconPack
 
 import android.content.ComponentCallbacks
 import android.content.res.Configuration
-import android.os.Looper
 import android.os.SystemClock
 import com.richardluo.globalIconPack.MODE_PROVIDER
 import com.richardluo.globalIconPack.MODE_SHARE
@@ -10,19 +9,18 @@ import com.richardluo.globalIconPack.Pref
 import com.richardluo.globalIconPack.get
 import com.richardluo.globalIconPack.iconPack.model.IconPackConfig
 import com.richardluo.globalIconPack.iconPack.model.ResourceOwner
-import com.richardluo.globalIconPack.iconPack.source.BootNotCompleted
 import com.richardluo.globalIconPack.iconPack.source.EmptySource
 import com.richardluo.globalIconPack.iconPack.source.LocalSource
 import com.richardluo.globalIconPack.iconPack.source.RemoteSource
 import com.richardluo.globalIconPack.iconPack.source.ShareSource
 import com.richardluo.globalIconPack.iconPack.source.Source
+import com.richardluo.globalIconPack.iconPack.source.isBootCompleted
 import com.richardluo.globalIconPack.reflect.ActivityThread
 import com.richardluo.globalIconPack.utils.Logger.log
 import com.richardluo.globalIconPack.utils.Logger.logE
 import com.richardluo.globalIconPack.utils.RetryingInitializer
 import com.richardluo.globalIconPack.utils.WorldPreference
-import com.richardluo.globalIconPack.utils.isInBinderCall
-import com.richardluo.globalIconPack.utils.preferences
+import com.richardluo.globalIconPack.utils.isCriticalThread
 import io.github.libxposed.api.XposedInterface
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
@@ -46,6 +44,7 @@ fun addOnResourcesUpdatedListener(listener: () -> Unit): () -> Unit {
 
 context(xposed: XposedInterface)
 fun getSC(): Source? {
+  source.peek()?.let { return it }
   // Framework constructors run before the Application exists; that is not a failed load.
   val context = ActivityThread.currentApplication() ?: return null
   // XML can block on incremental APK reads even in local mode. This applies to every
@@ -53,7 +52,7 @@ fun getSC(): Source? {
   // Binder callbacks must also return so provider publication can be delivered. Reentrant and
   // concurrent callers keep their native icons while one initializer is running.
   return source.get(
-    defer = isInBinderCall() || Looper.myLooper() == Looper.getMainLooper(),
+    defer = isCriticalThread(),
     onFailure = { logE(it) },
   ) {
     initSC(context)
@@ -62,7 +61,7 @@ fun getSC(): Source? {
 
 context(xposed: XposedInterface)
 private fun initSC(context: android.app.Application): Source? {
-  val pref = WorldPreference.get().preferences
+  val pref = WorldPreference.get()
   val pack = pref.get(Pref.ICON_PACK)
   val config = IconPackConfig(pref)
   val sc =
@@ -72,13 +71,10 @@ private fun initSC(context: android.app.Application): Source? {
     } else
       when (pref.get(Pref.MODE)) {
         MODE_SHARE -> ShareSource(context, xposed, pack, config)
-        MODE_PROVIDER ->
-          try {
-            RemoteSource(context, xposed, pack, config)
-          } catch (e: BootNotCompleted) {
-            log(e.message.orEmpty())
-            return null
-          }
+        MODE_PROVIDER -> {
+          if (!isBootCompleted()) return null
+          RemoteSource(context, xposed, pack, config)
+        }
         else -> LocalSource(context, xposed, pack, config)
       }
   context.registerComponentCallbacks(
@@ -89,10 +85,7 @@ private fun initSC(context: android.app.Application): Source? {
         }
         runCatching {
           if (sc is ResourceOwner) sc.refreshAfterConfiguration(notifyListeners)
-          else {
-            sc.updateResources()
-            notifyListeners()
-          }
+          else notifyListeners()
         }.onFailure { logE(it) }
       }
 

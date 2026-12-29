@@ -1,5 +1,4 @@
 import com.android.build.api.dsl.ApplicationExtension
-import com.github.jk1.license.render.SimpleHtmlReportRenderer
 import java.util.Properties
 import org.gradle.kotlin.dsl.configure
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -7,7 +6,6 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
-  alias(libs.plugins.dependency.license.report)
   alias(libs.plugins.jetbrains.kotlin.serialization)
   id("kotlin-parcelize")
 }
@@ -105,6 +103,7 @@ tasks.register("printVersion") {
 dependencies {
   compileOnly(libs.libxposed.api)
   testImplementation(libs.junit)
+  testImplementation(libs.libxposed.api)
   implementation(libs.libxposed.service)
   implementation(libs.core.ktx)
   implementation(libs.activity)
@@ -123,9 +122,4 @@ dependencies {
   implementation(libs.reorderable)
   implementation(libs.ui.tooling.preview)
   "debugAppImplementation"(libs.ui.tooling)
-}
-
-licenseReport {
-  outputDir = project.layout.projectDirectory.dir("../licenses").asFile.path
-  renderers = arrayOf(SimpleHtmlReportRenderer("third-party-libs.html"))
 }

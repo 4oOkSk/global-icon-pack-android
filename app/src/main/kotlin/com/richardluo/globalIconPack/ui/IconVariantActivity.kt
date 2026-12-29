@@ -80,14 +80,14 @@ import com.richardluo.globalIconPack.ui.components.fabsBottomSpacing
 import com.richardluo.globalIconPack.ui.model.to
 import com.richardluo.globalIconPack.ui.repo.Apps
 import com.richardluo.globalIconPack.ui.state.rememberAutoFillState
+import com.richardluo.globalIconPack.ui.utils.consumable
+import com.richardluo.globalIconPack.ui.utils.getValue
 import com.richardluo.globalIconPack.ui.viewModel.IconVariantVM
-import com.richardluo.globalIconPack.utils.consumable
-import com.richardluo.globalIconPack.utils.getValue
 import com.richardluo.globalIconPack.utils.Logger
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import kotlin.time.Duration.Companion.milliseconds
 
 @Serializable private object IconVariantActivityNavKey : NavKey
 @Serializable private data class IconVariantDetailNavKey(val packageName: String) : NavKey
@@ -99,7 +99,7 @@ class IconVariantActivity : ComponentActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
 
-    runCatching { check(vm.iconPack.isAvailable) { "Unavailable icon pack (${vm.pack})." } }
+    runCatching { check(vm.iconPack.isAvailable) { getString(R.string.unavailable_pack, vm.pack) } }
       .onFailure {
         Logger.logE(it)
         Toast.makeText(this, it.toString(), Toast.LENGTH_LONG).show()
@@ -152,7 +152,7 @@ class IconVariantActivity : ComponentActivity() {
         WithSearch(expandSearchBar, vm.searchText) {
           TopAppBar(
             navigationIcon = {
-              IconButtonWithTooltip(Icons.AutoMirrored.Outlined.ArrowBack, "Back") { finish() }
+              IconButtonWithTooltip(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.navigate_back)) { finish() }
             },
             title = { Text(stringResource(R.string.iconPack_iconVariant)) },
             actions = {
@@ -170,7 +170,7 @@ class IconVariantActivity : ComponentActivity() {
               }
               MyDropdownMenu(expanded = expand, onDismissRequest = { expand = false }) {
                 DropdownMenuItem(
-                  leadingIcon = { Icon(Icons.Outlined.FormatColorFill, "auto fill") },
+                  leadingIcon = { Icon(Icons.Outlined.FormatColorFill, null) },
                   text = { Text(stringResource(R.string.autoFill)) },
                   onClick = {
                     autoFillState.open(vm.pack)
@@ -178,7 +178,7 @@ class IconVariantActivity : ComponentActivity() {
                   },
                 )
                 DropdownMenuItem(
-                  leadingIcon = { Icon(Icons.Outlined.Restore, "restore default") },
+                  leadingIcon = { Icon(Icons.Outlined.Restore, null) },
                   text = { Text(stringResource(R.string.icons_restoreDefault)) },
                   onClick = {
                     resetWarnDialogState.value = true
@@ -265,7 +265,7 @@ class IconVariantActivity : ComponentActivity() {
             }
             Icon(
               imageVector = icon,
-              contentDescription = "Import/Export",
+              contentDescription = stringResource(R.string.import_export),
               modifier = Modifier.animateIcon({ checkedProgress }),
             )
           }

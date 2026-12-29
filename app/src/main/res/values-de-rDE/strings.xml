@@ -5,9 +5,8 @@
     <string name="info_iconPackApplied">Icon-Paket wurde angewendet. Bitte klicken Sie manuell auf \"XXX neustarten\".</string>
     <string name="setup_chooseMode">Wählen Sie einen Modus</string>
     <string name="general_settings">Allgemein</string>
-    <string name="general_mode">Modus</string>
     <string name="general_mode_shareMode">Share Modus</string>
-    <string name="general_mode_shareMode_summary">Laden Sie von einer freigegebenen DB unter /data/misc/com.\u200Brichardluo.\u200BglobalIconPack. SELinux kann den Zugriff auf einigen Systemen blockieren.</string>
+    <string name="general_mode_shareMode_summary">Laden Sie von einer freigegebenen DB unter %1$s. SELinux kann den Zugriff auf einigen Systemen blockieren.</string>
     <string name="general_mode_providerMode">Anbietermodus</string>
     <string name="general_mode_providerMode_summary">Diese App liefert Daten für angehakte Apps und muss im Hintergrund ausgeführt werden.</string>
     <string name="general_mode_localMode">Lokaler Modus</string>
@@ -46,7 +45,6 @@
     <string name="pixel_noShadow_summary">Entfernen Sie den Schatten generiert für die System-Symbolmaske.</string>
     <string name="pixel_forceLoadClockAndCalendar">Laden des Uhr- und Kalendersymbols erzwingen</string>
     <string name="pixel_clockUseFallbackMask">Uhr verwendet Fallback Maske</string>
-    <string name="pixel_disableClockSeconds">Uhr Sekunden deaktivieren</string>
     <string name="pixel_forceActivityIconForTask">Aktivitätssymbol für Aufgabe laden</string>
     <string name="pixel_forceActivityIconForTask_summary">Einige Apps setzen beim Ausführen ein Tasksymbol. Erzwingen Sie das Laden des Aktivitätssymbols unabhängig davon, was passiert.</string>
     <string name="mainMenu_restartSystemUI">SystemUI neustarten</string>
@@ -79,7 +77,6 @@
     <string name="iconVariant_info_imported">Symbolpaket wurde importiert.</string>
     <string name="merger_basePack_title">Wählen Sie ein Basis-Icon-Paket</string>
     <string name="merger_replaceIcons_title">Wählen Sie das zu ersetzen Symbol</string>
-    <string name="merger_chooseIcon_title">Wähle ein neues Symbol</string>
     <string name="merger_newPack_title">Füllen Sie neue Paketinformationen</string>
     <string name="merger_newPack_Name">Neuer Paketname</string>
     <string name="merger_newPack_Package">Neues Paket</string>

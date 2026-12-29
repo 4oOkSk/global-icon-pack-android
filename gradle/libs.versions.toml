@@ -23,7 +23,5 @@ junit = { group = "junit", name = "junit", version = "4.13.2" }
 
 [plugins]
 android-application = { id = "com.android.application", version = "9.4.1" }
-kotlin-android = { id = "org.jetbrains.kotlin.android", version = "2.4.21" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version = "2.4.21" }
-dependency-license-report = { id = "com.github.jk1.dependency-license-report", version = "3.1.4" }
 jetbrains-kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version = "2.4.21" }

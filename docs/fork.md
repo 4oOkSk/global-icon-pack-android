@@ -6,7 +6,7 @@ This fork adds notification icon replacement and Android 17 compatibility to Glo
 
 - **Notification icons** require a compatible System UI. Enable **Notification icons** in General and select **System UI** in the LSPosed scope. Restart System UI after changing the icon pack, switching modes, editing variants, or toggling this setting.
   - Android 9+ (API 28+): replace status-bar small icons. Android 9–10 leave standard notification header icons unchanged.
-  - Android 11+ (API 30+): also replace standard notification header small icons in full color.
+  - Android 11+ (API 30+): also replace standard notification header small icons in full color. If the source is still starting or `bindSmallIcon` runs on the main thread, the first header may show the original icon until the next notification update.
   - Android 17+ (API 37+): also replace notification row app icons.
   - Conversation avatars, system status symbols, large icons, custom layouts and notification payloads retain their original behavior. Missing mappings and load failures fall back to the original icon.
 - On **Android 17**, icon resource markers apply in client processes, and the system server handles permission hooks. Notification icon loading defers lookups from the System UI main thread and Binder callbacks. Hook failures fall back to native results.
@@ -14,6 +14,8 @@ This fork adds notification icon replacement and Android 17 compatibility to Glo
 ## Builds and checks
 
 Use JDK 21, Android SDK platform 37, and the checked-in Gradle wrapper.
+
+Both release workflows run only on manual dispatch. They use the same [signing action](../.github/actions/build-signed-release/action.yml), which checks the merger script, runs unit tests and Lint before signing, verifies the APK and removes temporary signing files. Use **Release No Publish CI** to build an artifact without publishing a release.
 
 ```sh
 ./gradlew :app:assembleDebugApp :app:testDebugUnitTest :app:lintDebugApp

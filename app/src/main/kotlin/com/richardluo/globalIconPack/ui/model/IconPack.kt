@@ -18,59 +18,61 @@ import com.richardluo.globalIconPack.iconPack.model.IconFallback
 import com.richardluo.globalIconPack.iconPack.model.IconPackConfig
 import com.richardluo.globalIconPack.iconPack.model.NormalIconEntry
 import com.richardluo.globalIconPack.iconPack.model.defaultIconPackConfig
-import com.richardluo.globalIconPack.iconPack.model.withConfig
 import com.richardluo.globalIconPack.iconPack.source.getComponentName
 import com.richardluo.globalIconPack.iconPack.source.loadIconPack
+import com.richardluo.globalIconPack.ui.merger.ExportedDrawables
+import com.richardluo.globalIconPack.ui.merger.IconPackCreator.ApkBuilder
+import com.richardluo.globalIconPack.ui.merger.escapeXmlAttribute
+import com.richardluo.globalIconPack.ui.merger.formatComplexDimension
 import com.richardluo.globalIconPack.ui.viewModel.createIconPackCacheWithThemeAware
 import com.richardluo.globalIconPack.utils.AXMLEditor
 import com.richardluo.globalIconPack.utils.IconHelper
-import com.richardluo.globalIconPack.utils.IconPackCreator.ApkBuilder
 import com.richardluo.globalIconPack.utils.Logger.logD
 import com.richardluo.globalIconPack.utils.Logger.logE
 import com.richardluo.globalIconPack.utils.PathDrawable
 import com.richardluo.globalIconPack.utils.SingletonManager.get
 import com.richardluo.globalIconPack.utils.ThemeColorMonitor
-import com.richardluo.globalIconPack.utils.escapeXmlAttribute
-import com.richardluo.globalIconPack.utils.formatComplexDimension
 import com.richardluo.globalIconPack.utils.get
 import com.richardluo.globalIconPack.utils.isHighByte
 import com.richardluo.globalIconPack.utils.resettableLazy
+import com.richardluo.globalIconPack.utils.useXml
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.IOException
-import java.util.Calendar
+import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.getValue
 import kotlinx.parcelize.Parceler
 import kotlinx.parcelize.Parcelize
 import org.xmlpull.v1.XmlPullParser
-import org.xmlpull.v1.XmlPullParserFactory
 
-private class IconEntryWithId(val entry: IconEntry, val id: Int) : IconEntry by entry
+internal class IconEntryWithId(private val entry: IconEntry, val id: Int) : IconEntry by entry {
+  override fun equals(other: Any?) = entry == other
+  override fun hashCode() = entry.hashCode()
+}
 
 @Parcelize
 class IconPack(val context: Application, val pack: String) : Parcelable {
-  @Volatile private var packResources = loadResources()
-  var res: Resources
-    get() = packResources ?: Resources.getSystem()
-    set(value) {
-      packResources = value
-    }
+  private class Snapshot(val resources: Resources?) {
+    val ids = ConcurrentHashMap<String, Int>()
+  }
+
+  @Volatile private var snapshot = Snapshot(loadResources())
+  private val packResources get() = snapshot.resources
+  val res: Resources get() = packResources ?: Resources.getSystem()
 
   internal val isAvailable: Boolean
     get() = packResources != null
 
   private val infoLazy = resettableLazy { loadIconPack(res, pack) }
   val info by infoLazy
-  val iconFallbackLazy = resettableLazy {
+  private val iconFallbackLazy = resettableLazy {
     IconFallback(FallbackSettings(info), ::getIcon, defaultIconPackConfig).orNullIfEmpty()
   }
   val iconFallback by iconFallbackLazy
 
   val iconEntryMap
     get() = info.iconEntryMap
-
-  private val idCache = ConcurrentHashMap<String, Int>()
 
   private val themeColorMonitor = ThemeColorMonitor(context)
 
@@ -79,7 +81,7 @@ class IconPack(val context: Application, val pack: String) : Parcelable {
     return try {
       context.packageManager.getResourcesForApplication(pack)
     } catch (e: PackageManager.NameNotFoundException) {
-      logD("Icon pack unavailable: $pack")
+      logD { "Icon pack unavailable: $pack" }
       null
     } catch (e: SecurityException) {
       logE(e)
@@ -88,16 +90,12 @@ class IconPack(val context: Application, val pack: String) : Parcelable {
   }
 
   fun updateResources() {
-    themeColorMonitor.update {
-      val wasAvailable = isAvailable
-      packResources = loadResources()
-      idCache.clear()
-      if (wasAvailable != isAvailable) {
-        infoLazy.reset()
-        drawablesLazy.reset()
-      }
+    themeColorMonitor.forceRefresh {
+      snapshot = Snapshot(loadResources())
+      infoLazy.reset()
+      drawablesLazy.reset()
       iconFallbackLazy.reset()
-      logD("resources updated")
+      logD { "resources updated" }
     }
   }
 
@@ -137,9 +135,13 @@ class IconPack(val context: Application, val pack: String) : Parcelable {
       null
     }
 
-  @SuppressLint("DiscouragedApi")
-  fun getDrawableId(name: String) =
-    idCache.getOrPut(name) { packResources?.drawableId(name) ?: 0 }
+  fun getDrawableId(name: String) = drawableIdIfAvailable(name) ?: 0
+
+  // A concurrent refresh can drop the source between an availability check and ID resolution.
+  internal fun drawableIdIfAvailable(name: String): Int? = snapshot.run {
+    val current = resources ?: return null
+    ids.getOrPut(name) { current.drawableId(name) }
+  }
 
   @SuppressLint("DiscouragedApi")
   private fun Resources.drawableId(name: String) =
@@ -153,20 +155,7 @@ class IconPack(val context: Application, val pack: String) : Parcelable {
   private fun loadDrawables(): Set<IconEntry> {
     val resources = packResources ?: return emptySet()
     try {
-      val id = resources.getIdentifier("drawable", "xml", pack)
-      if (id != 0) {
-        val parser = resources.getXml(id)
-        try {
-          return readDrawables(parser)
-        } finally {
-          parser.close()
-        }
-      }
-      return resources.assets.open("drawable.xml").use { input ->
-        val parser = XmlPullParserFactory.newInstance().newPullParser()
-        parser.setInput(input, "UTF-8")
-        readDrawables(parser)
-      }
+      return resources.useXml("drawable", pack, ::readDrawables)
     } catch (_: FileNotFoundException) {
       return emptySet()
     } catch (e: Exception) {
@@ -184,14 +173,23 @@ class IconPack(val context: Application, val pack: String) : Parcelable {
     }
   }
 
-  fun copyIcon(
+  internal fun copyIcon(
     entry: IconEntry,
     component: String,
     name: String,
+    exported: ExportedDrawables,
     idMap: MutableMap<Int, Int>,
     apkBuilder: ApkBuilder,
   ) {
     val resources = packResources ?: return
+    if (entry.type == IconEntry.Type.Normal) {
+      val id = resources.drawableId(entry.name)
+      val drawable = exported.export(pack, id, name) {
+        resources.copyDrawable(id, name, idMap, apkBuilder, mutableSetOf()) != 0
+      } ?: return
+      apkBuilder.addAppfilter("""<item component="${escapeXmlAttribute(component)}" drawable="$drawable"/>""")
+      return
+    }
     val records = mutableListOf<String>()
     val inProgress = mutableSetOf<Int>()
     var copied = false
@@ -209,7 +207,7 @@ class IconPack(val context: Application, val pack: String) : Parcelable {
   ): Boolean {
     val resources = packResources ?: return false
     val name = if (entry.type == IconEntry.Type.Calendar) {
-      "${entry.name}${Calendar.getInstance().get(Calendar.DAY_OF_MONTH)}"
+      "${entry.name}${LocalDate.now().dayOfMonth}"
     } else entry.name
     val id = resources.copyDrawable(resources.drawableId(name), "ic_launcher", idMap, apkBuilder, mutableSetOf())
     return id != 0
@@ -268,10 +266,6 @@ class IconPack(val context: Application, val pack: String) : Parcelable {
   private fun discardReference(id: Int, reason: String): Int {
     logE("Cannot copy 0x${id.toUInt().toString(16)} from $pack: $reason")
     return 0
-  }
-
-  fun copyFallbacks(name: String, idMap: MutableMap<Int, Int>, apkBuilder: ApkBuilder) {
-    copyFallbacks(name, idMap, apkBuilder, defaultIconPackConfig)
   }
 
   internal fun copyFallbacks(
@@ -345,18 +339,6 @@ class IconPack(val context: Application, val pack: String) : Parcelable {
   override fun hashCode() = pack.hashCode()
 
   companion object : Parceler<IconPack> {
-    fun genIconFrom(
-      res: Resources,
-      baseIcon: Drawable,
-      iconFallback: IconFallback?,
-      config: IconPackConfig,
-    ) =
-      com.richardluo.globalIconPack.iconPack.source.genIconFrom(
-        res,
-        baseIcon,
-        iconFallback.withConfig(config)?.orNullIfEmpty(),
-      )
-
     private val iconPackCache by get { createIconPackCacheWithThemeAware(MyApplication.context) }
 
     override fun IconPack.write(parcel: Parcel, flags: Int) {

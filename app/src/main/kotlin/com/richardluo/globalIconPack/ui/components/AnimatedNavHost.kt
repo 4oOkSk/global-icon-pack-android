@@ -28,7 +28,6 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.NavigationEvent
-import kotlin.reflect.KClass
 
 val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
 
@@ -54,10 +53,6 @@ class AnimatedEntryProviderScope<T : NavKey>(val provider: EntryProviderScope<T>
 
   fun <K : T> entry(key: K, content: @Composable ((K) -> Unit)) {
     provider.addEntryProvider(key) { AnimatedContent(it, content) }
-  }
-
-  fun <K : T> entry(clazz: KClass<K>, content: @Composable ((K) -> Unit)) {
-    provider.addEntryProvider(clazz) { AnimatedContent(it, content) }
   }
 
   inline fun <reified K : T> entry(noinline content: @Composable ((K) -> Unit)) {

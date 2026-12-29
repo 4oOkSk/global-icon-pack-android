@@ -41,7 +41,7 @@ object Logger {
     else Log.e(TAG, "", t)
   }
 
-  fun logD(text: String) {
-    if (BuildConfig.DEBUG) log(text)
+  inline fun logD(message: () -> String) {
+    if (BuildConfig.DEBUG) log(message())
   }
 }

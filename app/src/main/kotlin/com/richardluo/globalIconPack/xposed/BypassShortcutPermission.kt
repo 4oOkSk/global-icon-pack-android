@@ -4,6 +4,7 @@ import android.os.Binder
 import com.richardluo.globalIconPack.BuildConfig
 import com.richardluo.globalIconPack.utils.allMethods
 import com.richardluo.globalIconPack.utils.classOf
+import com.richardluo.globalIconPack.utils.exactMethods
 import com.richardluo.globalIconPack.utils.hook
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface
@@ -25,11 +26,8 @@ object BypassShortcutPermission {
         ) null else proceed()
       }
     classOf("com.android.server.pm.ShortcutService", param.classLoader)
-      ?.allMethods("canSeeAnyPinnedShortcut")
-      ?.filter {
-        it.returnType == Boolean::class.javaPrimitiveType &&
-          it.parameterTypes.toList() == listOf(string, int, int, int)
-      }?.hook {
+      ?.exactMethods("canSeeAnyPinnedShortcut", java.lang.Boolean.TYPE, string, int, int, int)
+      ?.hook {
         val uid = Binder.getCallingUid()
         if (BuildConfig.APPLICATION_ID == args[0] && args[3] == uid &&
           BypassCrossUserPermission.isGipCaller(uid)

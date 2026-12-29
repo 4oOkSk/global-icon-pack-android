@@ -5,7 +5,6 @@
     <string name="info_iconPackApplied">圖示包已應用。請手動點選「重啟 XXX」。</string>
     <string name="setup_chooseMode">選擇模式</string>
     <string name="general_settings">總體</string>
-    <string name="general_mode">模式</string>
     <string name="general_mode_shareMode">分享模式</string>
     <string name="general_mode_providerMode">提供器模式</string>
     <string name="general_mode_localMode">本地模式</string>
@@ -56,7 +55,6 @@
     <string name="iconVariant_info_imported">圖示包已匯入。</string>
     <string name="merger_basePack_title">基本圖示包</string>
     <string name="merger_replaceIcons_title">替換圖示</string>
-    <string name="merger_chooseIcon_title">選擇一個新圖示</string>
     <string name="merger_newPack_title">新包資訊</string>
     <string name="merger_newPack_Name">新圖示包名稱</string>
     <string name="merger_newPack_Package">新圖示包包名</string>

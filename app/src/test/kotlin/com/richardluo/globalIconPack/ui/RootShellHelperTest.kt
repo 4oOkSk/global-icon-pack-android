@@ -1,5 +1,7 @@
 package com.richardluo.globalIconPack.ui
 
+import com.richardluo.globalIconPack.iconPack.sharedDatabasePath
+import com.richardluo.globalIconPack.utils.isAndroidPackageName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

@@ -5,9 +5,8 @@
     <string name="info_iconPackApplied">Набор иконок был применен. Пожалуйста, нажмите «Перезапустить XXX» вручную.</string>
     <string name="setup_chooseMode">Выбор режима </string>
     <string name="general_settings">Основные</string>
-    <string name="general_mode">Режим</string>
     <string name="general_mode_shareMode">Режим общего доступа</string>
-    <string name="general_mode_shareMode_summary">Загрузка с общей базы данных из /data/misc/com.\u200Brichardluo.\u200BglobalIconPack. SELinux может блокировать доступ на некоторых системах.</string>
+    <string name="general_mode_shareMode_summary">Загрузка с общей базы данных из %1$s. SELinux может блокировать доступ на некоторых системах.</string>
     <string name="general_mode_providerMode">Режим поставщика</string>
     <string name="general_mode_providerMode_summary">Приложение предоставляет данные для подключенных приложений и должно работать в фоновом режиме.</string>
     <string name="general_mode_localMode">Локальный режим</string>
@@ -45,7 +44,6 @@
     <string name="pixel_noShadow_summary">Удалить тень, созданную для маски системной иконки.</string>
     <string name="pixel_forceLoadClockAndCalendar">Принудительная загрузка иконок часов и календаря</string>
     <string name="pixel_clockUseFallbackMask">Часы используют запасную маску</string>
-    <string name="pixel_disableClockSeconds">Отключить секунды часов</string>
     <string name="pixel_forceActivityIconForTask">Принудительная загрузка иконки активности</string>
     <string name="pixel_forceActivityIconForTask_summary">Некоторые приложения устанавливают значок задачи при запуске.</string>
     <string name="mainMenu_restartSystemUI">Перезапустить SystemUI</string>
@@ -76,7 +74,6 @@
     <string name="iconVariant_info_imported">Набор иконок успешно импортирован.</string>
     <string name="merger_basePack_title">Базовый набор иконок</string>
     <string name="merger_replaceIcons_title">Замена иконок</string>
-    <string name="merger_chooseIcon_title">Выберите новую иконку</string>
     <string name="merger_newPack_title">Информация о новом наборе</string>
     <string name="merger_newPack_Name">Название нового набора</string>
     <string name="merger_newPack_Package">Имя пакета</string>

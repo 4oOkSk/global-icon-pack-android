@@ -1,1 +1,0 @@
-BREAKING CHANGE!!! You must clear data or delete /data/user_de/0/com.richardluo.globalIconPack/databases/iconPack.db

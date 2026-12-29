@@ -8,10 +8,10 @@ import android.view.View
 import com.richardluo.globalIconPack.reflect.BaseIconFactory
 import com.richardluo.globalIconPack.reflect.booleanIconOption
 import com.richardluo.globalIconPack.utils.allConstructors
-import com.richardluo.globalIconPack.utils.allMethods
 import com.richardluo.globalIconPack.utils.asType
 import com.richardluo.globalIconPack.utils.classOf
 import com.richardluo.globalIconPack.utils.deoptimize
+import com.richardluo.globalIconPack.utils.exactMethods
 import com.richardluo.globalIconPack.utils.hook
 import com.richardluo.globalIconPack.utils.hookCompat
 import io.github.libxposed.api.XposedInterface
@@ -50,18 +50,10 @@ class NoShadow : Hook {
 
     // Both shadow paths can coexist. The global icon-shape flag also controls folders and taskbar.
     classOf("com.android.launcher3.icons.ShadowGenerator", param)
-      ?.allMethods("addPathShadow")
-      ?.filter {
-        it.returnType == Void.TYPE &&
-          it.parameterTypes.toList() == listOf(Path::class.java, Canvas::class.java)
-      }
+      ?.exactMethods("addPathShadow", Void.TYPE, Path::class.java, Canvas::class.java)
       ?.hook { null }
     classOf("android.util.LauncherIcons", param)
-      ?.allMethods("wrapIconDrawableWithShadow")
-      ?.filter {
-        it.returnType == Drawable::class.java &&
-          it.parameterTypes.toList() == listOf(Drawable::class.java)
-      }
+      ?.exactMethods("wrapIconDrawableWithShadow", Drawable::class.java, Drawable::class.java)
       ?.hook { args[0] }
   }
 }

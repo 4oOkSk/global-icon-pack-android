@@ -23,6 +23,8 @@ internal class RetryingInitializer<T : Any>(
     return { synchronized(readyListeners) { readyListeners.remove(registration) } }
   }
 
+  fun peek(): T? = value
+
   fun get(defer: Boolean, onFailure: (Throwable) -> Unit, create: () -> T?): T? {
     value?.let { return it }
     if (nowMillis() < retryAt || !loading.compareAndSet(false, true)) return null

@@ -35,7 +35,7 @@ fun InfoDialog(
     modifier = Modifier.heightIn(max = 600.dp),
     icon =
       icon?.let {
-        { Icon(it, tint = iconColor ?: LocalContentColor.current, contentDescription = "Icon") }
+        { Icon(it, tint = iconColor ?: LocalContentColor.current, contentDescription = null) }
       },
     title = title,
     text = content,

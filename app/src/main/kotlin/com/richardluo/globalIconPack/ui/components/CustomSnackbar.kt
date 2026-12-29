@@ -62,42 +62,27 @@ fun CustomSnackbar(data: SnackbarData) {
       @Composable {
         IconButton(
           onClick = { data.dismiss() },
-          content = { Icon(Icons.Outlined.Close, contentDescription = "Dismiss") },
+          content = { Icon(Icons.Outlined.Close, contentDescription = androidx.compose.ui.res.stringResource(android.R.string.cancel)) },
         )
       }
     } else {
       null
     }
 
-  when (visuals.type) {
-    SnackbarType.Success ->
-      Snackbar(
-        modifier = Modifier.padding(12.dp),
-        shape = MaterialTheme.shapes.extraLarge,
-        action = actionComposable,
-        dismissAction = dismissActionComposable,
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(Icons.Outlined.Check, "Success")
-          Spacer(Modifier.width(8.dp))
-          OneLineText(visuals.message)
-        }
-      }
-    SnackbarType.Error ->
-      Snackbar(
-        modifier = Modifier.padding(12.dp),
-        shape = MaterialTheme.shapes.extraLarge,
-        action = actionComposable,
-        dismissAction = dismissActionComposable,
-        containerColor = MaterialTheme.colorScheme.error,
-        contentColor = MaterialTheme.colorScheme.onError,
-      ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Icon(Icons.Outlined.Error, "Error")
-          Spacer(Modifier.width(8.dp))
-          OneLineText(visuals.message)
-        }
-      }
+  val error = visuals.type == SnackbarType.Error
+  Snackbar(
+    modifier = Modifier.padding(12.dp),
+    shape = MaterialTheme.shapes.extraLarge,
+    action = actionComposable,
+    dismissAction = dismissActionComposable,
+    containerColor = if (error) MaterialTheme.colorScheme.error else SnackbarDefaults.color,
+    contentColor = if (error) MaterialTheme.colorScheme.onError else SnackbarDefaults.contentColor,
+  ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Icon(if (error) Icons.Outlined.Error else Icons.Outlined.Check, null)
+      Spacer(Modifier.width(8.dp))
+      OneLineText(visuals.message)
+    }
   }
 }
 

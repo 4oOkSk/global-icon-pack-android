@@ -64,11 +64,11 @@ import com.richardluo.globalIconPack.ui.components.toShape
 import com.richardluo.globalIconPack.ui.model.AnyCompIcon
 import com.richardluo.globalIconPack.ui.model.AppCompIcon
 import com.richardluo.globalIconPack.ui.model.to
+import com.richardluo.globalIconPack.ui.utils.consumable
+import com.richardluo.globalIconPack.ui.utils.getValue
 import com.richardluo.globalIconPack.ui.viewModel.AppIconListVM
 import com.richardluo.globalIconPack.ui.viewModel.IconChooserVM
 import com.richardluo.globalIconPack.ui.viewModel.IconsHolder
-import com.richardluo.globalIconPack.utils.consumable
-import com.richardluo.globalIconPack.utils.getValue
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.parcelize.Parcelize
@@ -153,7 +153,7 @@ fun AppIconListPage(iconsHolder: IconsHolder, appIcon: AppCompIcon) {
           TwoRowsTopAppBar(
             navigationIcon = {
               val backStack = LocalBackStack.current
-              IconButtonWithTooltip(Icons.AutoMirrored.Outlined.ArrowBack, "Back") {
+              IconButtonWithTooltip(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.navigate_back)) {
                 if ((backStack?.size ?: 0) > 1) backStack?.removeLastOrNull()
               }
             },
@@ -219,7 +219,7 @@ fun AppIconListPage(iconsHolder: IconsHolder, appIcon: AppCompIcon) {
               }
               MyDropdownMenu(expanded = expand, onDismissRequest = { expand = false }) {
                 DropdownMenuItem(
-                  leadingIcon = { Icon(Icons.Outlined.Restore, "restore default") },
+                  leadingIcon = { Icon(Icons.Outlined.Restore, null) },
                   text = { Text(stringResource(R.string.icons_restoreDefault)) },
                   onClick = {
                     iconsHolder.restoreDefault(info)
@@ -227,7 +227,7 @@ fun AppIconListPage(iconsHolder: IconsHolder, appIcon: AppCompIcon) {
                   },
                 )
                 DropdownMenuItem(
-                  leadingIcon = { Icon(Icons.Outlined.ClearAll, "clear all") },
+                  leadingIcon = { Icon(Icons.Outlined.ClearAll, null) },
                   text = { Text(stringResource(R.string.icons_clearAll)) },
                   onClick = {
                     iconsHolder.clearAll(info)

@@ -1,11 +1,13 @@
 package com.richardluo.globalIconPack.merger
 
 import android.util.TypedValue
-import com.richardluo.globalIconPack.utils.escapeXmlAttribute
-import com.richardluo.globalIconPack.utils.escapeXmlText
-import com.richardluo.globalIconPack.utils.finalIconMappings
-import com.richardluo.globalIconPack.utils.formatComplexDimension
-import com.richardluo.globalIconPack.utils.isValidIconPackPackageName
+import com.richardluo.globalIconPack.ui.merger.ExportedDrawables
+import com.richardluo.globalIconPack.ui.merger.resourceId
+import com.richardluo.globalIconPack.ui.merger.escapeXmlAttribute
+import com.richardluo.globalIconPack.ui.merger.escapeXmlText
+import com.richardluo.globalIconPack.ui.merger.finalIconMappings
+import com.richardluo.globalIconPack.ui.merger.formatComplexDimension
+import com.richardluo.globalIconPack.utils.isAndroidPackageName
 import java.io.StringReader
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
@@ -16,6 +18,23 @@ import org.junit.Test
 import org.xml.sax.InputSource
 
 class IconPackCreatorLogicTest {
+  @Test fun resourceIndexesStayInsideTheirTypeEvenAtTheLimit() {
+    for ((name, base) in mapOf("drawable" to 0x7f010000, "color" to 0x7f020000, "dimen" to 0x7f030000)) {
+      assertEquals(base + 65535, resourceId(name, base, 65535))
+      val failure = assertThrows(IllegalStateException::class.java) { resourceId(name, base, 65536) }
+      assertTrue(failure.message!!.contains(name))
+    }
+  }
+
+  @Test fun deduplicationRespectsPackAndOnlyReusesSuccessfulCopies() {
+    val exported = ExportedDrawables()
+    assertEquals(null, exported.export("a", 10, "failed") { false })
+    assertEquals("first", exported.export("a", 10, "first") { true })
+    assertEquals("first", exported.export("a", 10, "second") { error("duplicate") })
+    assertEquals("other", exported.export("b", 10, "other") { true })
+    assertEquals(null, exported.export("b", 0, "absent") { error("missing") })
+  }
+
   @Test
   fun fullExportMergesNewAppsActivitiesAndShortcutsAndAppliesRemovals() {
     val base = linkedMapOf(
@@ -68,11 +87,11 @@ class IconPackCreatorLogicTest {
   @Test
   fun validatesAndroidApplicationIds() {
     for (name in listOf("com.example", "com.example.Icon_Pack2", "a.b.c")) {
-      assertTrue(name, isValidIconPackPackageName(name))
+      assertTrue(name, isAndroidPackageName(name))
     }
     for (name in listOf("", "single", " com.example", "com..example", ".com.example", "com.example.",
       "com.2example", "com._example", "com.bad-name", "com.пакет", "com.pack&\"<", "com.example\n")) {
-      assertFalse(name, isValidIconPackPackageName(name))
+      assertFalse(name, isAndroidPackageName(name))
     }
   }
 

@@ -86,10 +86,11 @@ import com.richardluo.globalIconPack.ui.components.WarnDialog
 import com.richardluo.globalIconPack.ui.components.myPreferenceTheme
 import com.richardluo.globalIconPack.ui.components.pinnedScrollBehaviorWithPager
 import com.richardluo.globalIconPack.ui.repo.IconPackApps
+import com.richardluo.globalIconPack.ui.utils.consumable
+import com.richardluo.globalIconPack.ui.utils.get
 import com.richardluo.globalIconPack.ui.viewModel.MainVM
 import com.richardluo.globalIconPack.utils.AppPreference
 import com.richardluo.globalIconPack.utils.Logger
-import com.richardluo.globalIconPack.utils.consumable
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -123,7 +124,6 @@ class MainActivity : ComponentActivity() {
     }
     lifecycleScope.launch {
       snapshotFlow { pendingIconPackIntents.firstOrNull() }.filterNotNull().collect { pending ->
-        vm.sharedPrefFlow.filterNotNull().first()
         val packageName = runCatching { pending.getStringExtra("packageName") }
           .onFailure(Logger::logE).getOrNull()
         if (packageName != null && IconPackApps.isInstalledIconPack(packageName)) {

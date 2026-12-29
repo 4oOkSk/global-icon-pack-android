@@ -63,9 +63,9 @@ import com.richardluo.globalIconPack.ui.model.OriginalIcon
 import com.richardluo.globalIconPack.ui.model.VariantIcon
 import com.richardluo.globalIconPack.ui.model.VariantPackIcon
 import com.richardluo.globalIconPack.ui.repo.IconPackApps
+import com.richardluo.globalIconPack.ui.utils.getValue
 import com.richardluo.globalIconPack.ui.viewModel.IconChooserVM
 import com.richardluo.globalIconPack.ui.viewModel.emptyImageHolder
-import com.richardluo.globalIconPack.utils.getValue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -138,7 +138,7 @@ fun IconChooserSheet(
             Icon(
               imageVector =
                 if (isExpanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
-              contentDescription = "Expand",
+              contentDescription = stringResource(R.string.expand_sheet),
             )
           }
         } else {
@@ -252,12 +252,12 @@ fun IconChooserSheet(
             stringResource(R.string.common_search),
             modifier = Modifier.shadow(6.dp, inputFieldShape).focusRequester(focusRequester),
             trailingIcon = {
-              IconButtonWithTooltip(Icons.Outlined.FilterList, "By pack", IconButtonStyle.None) {
+              IconButtonWithTooltip(Icons.Outlined.FilterList, stringResource(R.string.filter_pack), IconButtonStyle.None) {
                 packDialogState.value = true
               }
             },
           ) {
-            Icon(Icons.Outlined.Search, "Search")
+            Icon(Icons.Outlined.Search, null)
           }
         else
           FloatingActionButton(
@@ -271,7 +271,7 @@ fun IconChooserSheet(
             Modifier.padding(horizontal = 12.dp),
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
           ) {
-            Icon(Icons.Outlined.Search, "Search")
+            Icon(Icons.Outlined.Search, null)
           }
       }
     }

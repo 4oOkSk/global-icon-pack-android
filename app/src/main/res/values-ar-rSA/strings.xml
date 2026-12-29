@@ -5,9 +5,8 @@
     <string name="info_iconPackApplied">تم تطبيق حزمة الأيقونات. الرجاء النقر على \"إعادة تشغيل XXX\" يدوياً.</string>
     <string name="setup_chooseMode">اختر الوضع</string>
     <string name="general_settings">اعدادات عامة</string>
-    <string name="general_mode">الوضع</string>
     <string name="general_mode_shareMode">وضع المشاركة</string>
-    <string name="general_mode_shareMode_summary">تحميل من قاعدة بيانات مشتركة في /data/misc/com.\u200Brichardluo.\u200BglobalIconPack. SELinux قد يمنع الوصول إلى بعض الأنظمة.</string>
+    <string name="general_mode_shareMode_summary">تحميل من قاعدة بيانات مشتركة في %1$s. SELinux قد يمنع الوصول إلى بعض الأنظمة.</string>
     <string name="general_mode_providerMode">وضع المزود</string>
     <string name="general_mode_providerMode_summary">هذا التطبيق يوفر البيانات للتطبيقات المربوطة ويحتاج إلى التشغيل في الخلفية.</string>
     <string name="general_mode_localMode">الوضع المحلي</string>
@@ -45,7 +44,6 @@
     <string name="pixel_noShadow_summary">إزالة الظل الذي تم إنشاؤه لقناع أيقونة النظام.</string>
     <string name="pixel_forceLoadClockAndCalendar">فرض تحميل رمز الساعة والتقويم</string>
     <string name="pixel_clockUseFallbackMask">الساعة تستخدم قناع الأيقونات البديلة</string>
-    <string name="pixel_disableClockSeconds">تعطيل ثواني الساعة</string>
     <string name="pixel_forceActivityIconForTask">فرض تحميل أيقونة النشاط للمهمة</string>
     <string name="pixel_forceActivityIconForTask_summary">تقوم بعض التطبيقات بتعيين رمز المهمة عند التشغيل. فرض تحميل رمز النشاط بغض النظر عن أي شيء.</string>
     <string name="mainMenu_restartSystemUI">اعادة تشغيل واجهة النظام</string>
@@ -75,7 +73,6 @@
     <string name="iconVariant_info_imported">تم استيراد حزمة الأيقونات.</string>
     <string name="merger_basePack_title">حزمة الأيقونات الأساسية</string>
     <string name="merger_replaceIcons_title">استبدال الأيقونات</string>
-    <string name="merger_chooseIcon_title">اختر أيقونة جديدة</string>
     <string name="merger_newPack_title">معلومات الحزمة الجديدة</string>
     <string name="merger_newPack_Name">اسم الحزمة الجديدة</string>
     <string name="merger_newPack_Package">حزمة الحزمة الجديدة</string>

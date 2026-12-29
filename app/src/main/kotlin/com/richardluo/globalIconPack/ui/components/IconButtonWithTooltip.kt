@@ -21,6 +21,8 @@ import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import com.richardluo.globalIconPack.R
 
 enum class IconButtonStyle {
   None,
@@ -65,7 +67,7 @@ fun ClearIconButton(text: CharSequence, onClear: () -> Unit = {}) {
     enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
     exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
   ) {
-    IconButtonWithTooltip(Icons.Outlined.Clear, "Clear", IconButtonStyle.None) {
+    IconButtonWithTooltip(Icons.Outlined.Clear, stringResource(R.string.clear_text), IconButtonStyle.None) {
       onClear()
     }
   }

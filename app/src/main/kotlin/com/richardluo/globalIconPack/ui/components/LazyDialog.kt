@@ -8,9 +8,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.HourglassEmpty
@@ -68,31 +65,12 @@ fun <T> LazyListDialog(
   }
 
 @Composable
-fun <T> LazyGridDialog(
-  openState: MutableState<Boolean>,
-  title: @Composable () -> Unit,
-  value: List<T>,
-  dismissible: Boolean = true,
-  itemContent: @Composable (item: T, dismiss: () -> Unit) -> Unit,
-) =
-  LazyDialog(openState, title, value, dismissible) { list ->
-    if (list.isEmpty()) Nothing()
-    else
-      LazyVerticalGrid(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp).padding(vertical = 4.dp),
-        columns = GridCells.Adaptive(minSize = 80.dp),
-      ) {
-        items(list) { item -> itemContent(item) { openState.value = false } }
-      }
-  }
-
-@Composable
 private fun Nothing() {
   Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Icon(
         Icons.Outlined.HourglassEmpty,
-        "nothing",
+        null,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       Spacer(modifier = Modifier.width(8.dp))

@@ -5,15 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import com.richardluo.globalIconPack.MyApplication
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.shareIn
 
 object InstalledAppsMonitor {
-  @OptIn(DelicateCoroutinesApi::class)
   val flow =
     callbackFlow {
         val app = MyApplication.context
@@ -35,5 +33,6 @@ object InstalledAppsMonitor {
         packageChangeReceiver.onReceive(app, null)
         awaitClose { app.unregisterReceiver(packageChangeReceiver) }
       }
-      .shareIn(GlobalScope, started = SharingStarted.WhileSubscribed(), replay = 1)
+      .conflate()
+      .shareIn(MyApplication.applicationScope, started = SharingStarted.WhileSubscribed(), replay = 1)
 }

@@ -7,6 +7,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IconReplacementPolicyTest {
+  @Test fun applicationTargetsAreUniqueByIdentityEvenWhenFiftyComponentsShareOne() {
+    data class Item(val name: String?, val owner: Item? = null)
+    val app = Item("pkg")
+    val copy = app.copy()
+    val components = List(50) { Item("component$it", app) }
+    val items = (listOf(app) + components + listOf(app, Item(null), copy)).asSequence()
+      .collectIconTargets({ it.name != null }) { it.owner ?: it }
+    assertEquals(52, items.size)
+    assertEquals(1, items.count { it === app })
+    assertEquals(1, items.count { it === copy })
+    assertEquals(components, items.subList(1, 51))
+  }
+
   private val original = 0x7f080025
   private val marked = 0x6f000003
 

@@ -48,6 +48,9 @@ fun Class<*>.allMethods(methodName: String, vararg parameterTypes: Class<*>?) =
     .onEach { it.isAccessible = true }
     .also { if (it.isEmpty()) log("No methods $methodName are found on class ${this.name}") }
 
+internal fun Class<*>.exactMethods(name: String, result: Class<*>, vararg args: Class<*>?) =
+  allMethods(name).filter { it.returnType == result && it.parameterTypes.contentEquals(args) }
+
 fun Class<*>.allConstructors(vararg parameterTypes: Class<*>?) =
   declaredConstructors
     .filter { it.match(parameterTypes) }
@@ -108,11 +111,21 @@ class HookBuilder : XposedInterface.Hooker {
         _result = value
       }
 
-    @get:JvmName("getMutableArgs") val args = getArgs().toMutableList()
+    private var changed: MutableList<Any?>? = null
 
-    inline fun <reified R> proceedWithArgs(): R? =
-      if (thisObject != null) proceedWith(thisObject, args.toTypedArray()) as? R
-      else proceed(args.toTypedArray()) as? R
+    @get:JvmName("getCurrentArgs")
+    val args: List<Any?> get() = changed ?: chain.args
+
+    fun setArg(index: Int, value: Any?) {
+      val copy = changed ?: chain.args.toMutableList().also { changed = it }
+      copy[index] = value
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun <R> proceedWithArgs(): R? {
+      val copy = changed ?: return chain.proceed() as? R
+      return chain.proceed(copy.toTypedArray()) as? R
+    }
   }
 
   private var beforeAction: (ChainProxy.() -> Unit)? = null
@@ -180,10 +193,6 @@ class TryHookScope<T>(xposed: XposedInterface) : TryHookResult<T>, XposedInterfa
 
   fun fail() {
     throw Exception("try hook failed")
-  }
-
-  fun <T> T?.failOnNull() {
-    if (this == null) fail()
   }
 
   fun <T> TryHookResult<T>.failOnFail() {

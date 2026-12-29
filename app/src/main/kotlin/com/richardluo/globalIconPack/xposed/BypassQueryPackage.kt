@@ -8,18 +8,18 @@ import com.richardluo.globalIconPack.utils.WorldPreference
 import com.richardluo.globalIconPack.utils.allMethods
 import com.richardluo.globalIconPack.utils.classOf
 import com.richardluo.globalIconPack.utils.hookCompat
+import com.richardluo.globalIconPack.utils.isAndroidPackageName
 import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModuleInterface
 
 object BypassQueryPackage {
   @Volatile private var iconPack: String? = null
-  private val packageNamePattern = Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*")
   private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { preferences, key ->
     if (key == null || key == Pref.ICON_PACK.key) updateIconPack(preferences)
   }
 
   private fun updateIconPack(preferences: SharedPreferences) {
-    iconPack = runCatching { preferences.get(Pref.ICON_PACK).takeIf(packageNamePattern::matches) }
+    iconPack = runCatching { preferences.get(Pref.ICON_PACK).takeIf(::isAndroidPackageName) }
       .onFailure { logE(it) }.getOrNull()
   }
 

@@ -19,6 +19,10 @@ import androidx.core.graphics.drawable.toDrawable
 import kotlin.math.ceil
 
 object IconHelper {
+  private val maskMode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+  private val uponMode = PorterDuffXfermode(PorterDuff.Mode.SRC_OVER)
+  private val backMode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
+
   val ADAPTIVE_ICON_VIEWPORT_SCALE = 1 / (1 + 2 * AdaptiveIconDrawable.getExtraInsetFraction())
 
   private class CustomAdaptiveIconDrawable(
@@ -31,12 +35,21 @@ object IconHelper {
   ) : UnClipAdaptiveIconDrawable(background, foreground, state) {
     private val paint =
       Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val renderPaint = Paint(paint)
     private val cache = BitmapCache()
+
+    override fun invalidateDrawable(who: Drawable) {
+      cache.invalidate()
+      super.invalidateDrawable(who)
+    }
+
+    override fun getAlpha() = paint.alpha
+    override fun getColorFilter(): ColorFilter? = paint.colorFilter
 
     override fun draw(canvas: Canvas) {
       cache
         .getBitmap(bounds) {
-          drawIcon(paint, bounds, back, upon, mask) {
+          drawIcon(renderPaint, bounds, back, upon, mask) {
             // Use system mask if mask is not presented
             if (mask != null) super.draw(this) else super.drawClip(this)
           }
@@ -45,13 +58,11 @@ object IconHelper {
     }
 
     override fun setAlpha(alpha: Int) {
-      super.setAlpha(alpha)
       paint.alpha = alpha
       invalidateSelf()
     }
 
     override fun setColorFilter(colorFilter: ColorFilter?) {
-      super.setColorFilter(colorFilter)
       paint.colorFilter = colorFilter
       invalidateSelf()
     }
@@ -96,22 +107,29 @@ object IconHelper {
   ) : DrawableWrapper(drawable) {
     private val paint =
       Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val renderPaint = Paint(paint)
     private val cache = BitmapCache()
+
+    override fun invalidateDrawable(who: Drawable) {
+      cache.invalidate()
+      super.invalidateDrawable(who)
+    }
+
+    override fun getAlpha() = paint.alpha
+    override fun getColorFilter(): ColorFilter? = paint.colorFilter
 
     override fun draw(canvas: Canvas) {
       cache
-        .getBitmap(bounds) { drawIcon(paint, bounds, back, upon, mask) { super.draw(this) } }
+        .getBitmap(bounds) { drawIcon(renderPaint, bounds, back, upon, mask) { super.draw(this) } }
         ?.let { canvas.drawBitmap(it, null, bounds, paint) }
     }
 
     override fun setAlpha(alpha: Int) {
-      super.setAlpha(alpha)
       paint.alpha = alpha
       invalidateSelf()
     }
 
     override fun setColorFilter(colorFilter: ColorFilter?) {
-      super.setColorFilter(colorFilter)
       paint.colorFilter = colorFilter
       invalidateSelf()
     }
@@ -176,12 +194,12 @@ object IconHelper {
 
   fun makeAdaptive(
     drawable: Drawable,
-    background: Drawable = Color.TRANSPARENT.toDrawable(),
+    background: Drawable? = null,
     iconScale: Float = 1f,
   ) =
     drawable as? AdaptiveIconDrawable
       ?: UnClipAdaptiveIconDrawable(
-        background,
+        background ?: Color.TRANSPARENT.toDrawable(),
         scale(drawable, ADAPTIVE_ICON_VIEWPORT_SCALE * safeIconScale(iconScale)),
       )
 
@@ -203,17 +221,17 @@ object IconHelper {
       drawBaseIcon()
 
       mask?.let {
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+        paint.xfermode = maskMode
         drawBitmap(it.toBitmap(width, height, Bitmap.Config.ALPHA_8), null, bounds, paint)
       }
 
       upon?.let {
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_OVER)
+        paint.xfermode = uponMode
         drawBitmap(it.toBitmap(width, height), null, bounds, paint)
       }
 
       back?.let {
-        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
+        paint.xfermode = backMode
         drawBitmap(it.toBitmap(width, height), null, bounds, paint)
       }
     } finally {

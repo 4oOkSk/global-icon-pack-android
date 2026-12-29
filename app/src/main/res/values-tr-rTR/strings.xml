@@ -5,9 +5,8 @@
     <string name="info_iconPackApplied">Simge paketi uygulandı. Lütfen \"XXX\'i Yeniden Başlat\" seçeneğine elle dokunun.</string>
     <string name="setup_chooseMode">Bir mod seçin</string>
     <string name="general_settings">Genel</string>
-    <string name="general_mode">Mod</string>
     <string name="general_mode_shareMode">Paylaşım Modu</string>
-    <string name="general_mode_shareMode_summary">/data/misc/com.\u200Brichardluo.\u200BglobalIconPack adresindeki paylaşılan bir veritabanından yükleme yapar. SELinux bazı sistemlerde erişimi engelleyebilir.</string>
+    <string name="general_mode_shareMode_summary">%1$s adresindeki paylaşılan bir veritabanından yükleme yapar. SELinux bazı sistemlerde erişimi engelleyebilir.</string>
     <string name="general_mode_providerMode">Sağlayıcı Modu</string>
     <string name="general_mode_providerMode_summary">Bu uygulama, kancalanmış uygulamalara veri sağlar ve arka planda çalışması gerekir.</string>
     <string name="general_mode_localMode">Yerel Mod</string>
@@ -45,7 +44,6 @@
     <string name="pixel_noShadow_summary">Sistem simge maskesi için oluşturulan gölgeyi kaldırır.</string>
     <string name="pixel_forceLoadClockAndCalendar">Saat ve takvim simgesini zorla yükle</string>
     <string name="pixel_clockUseFallbackMask">Saat yedek maske kullanıyor</string>
-    <string name="pixel_disableClockSeconds">Saat saniyelerini devre dışı bırak</string>
     <string name="pixel_forceActivityIconForTask">Görevler için etkinlik simgesini zorla yükle</string>
     <string name="pixel_forceActivityIconForTask_summary">Bazı uygulamalar çalışırken bir görev simgesi ayarlar. Bu ayar, ne olursa olsun etkinlik simgesinin yüklenmesini zorlar.</string>
     <string name="mainMenu_restartSystemUI">SystemUI\'ı Yeniden Başlat</string>
@@ -76,7 +74,6 @@
     <string name="iconVariant_info_imported">Simge paketi içe aktarıldı.</string>
     <string name="merger_basePack_title">Temel simge paketi</string>
     <string name="merger_replaceIcons_title">Simgeleri değiştir</string>
-    <string name="merger_chooseIcon_title">Yeni bir simge seçin</string>
     <string name="merger_newPack_title">Yeni paket bilgisi</string>
     <string name="merger_newPack_Name">Yeni paket adı</string>
     <string name="merger_newPack_Package">Yeni paket yolu</string>

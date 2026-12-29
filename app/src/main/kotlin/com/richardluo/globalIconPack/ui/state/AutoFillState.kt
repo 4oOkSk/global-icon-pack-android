@@ -23,12 +23,12 @@ class AutoFillState(open: Boolean = false, basePack: String = "", packs: List<St
     packs.add(pack)
   }
 
-  fun removePack(index: Int) {
-    packs.removeAt(index)
+  fun removePack(pack: String) {
+    packs.remove(pack)
   }
 
   fun movePack(from: Int, to: Int) {
-    packs.run { add(to, removeAt(from)) }
+    if (from in packs.indices && to in packs.indices) packs.run { add(to, removeAt(from)) }
   }
 }
 

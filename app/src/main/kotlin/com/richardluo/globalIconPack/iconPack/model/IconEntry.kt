@@ -8,7 +8,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.util.Calendar
+import java.time.LocalDate
 import java.util.Objects
 import kotlinx.parcelize.Parceler
 
@@ -37,11 +37,11 @@ interface IconEntry {
 
   companion object {
     fun from(data: ByteArray): IconEntry =
-      when (data[0]) {
+      when (data.firstOrNull()) {
         Type.Normal.ordinal.toByte() -> NormalIconEntry.from(data)
         Type.Calendar.ordinal.toByte() -> CalendarIconEntry.from(data)
         Type.Clock.ordinal.toByte() -> ClockIconEntry.from(data)
-        else -> throw Exception("Broken data")
+        else -> throw IllegalArgumentException("Empty icon entry or unknown type")
       }
   }
 }
@@ -91,7 +91,7 @@ class CalendarIconEntry(override val name: String) : BasicIconEntry() {
   override val type = Type.Calendar
 
   override fun getIcon(getIcon: (String) -> Drawable?) =
-    getIcon("$name${Calendar.getInstance().get(Calendar.DAY_OF_MONTH)}")
+    getIcon("$name${LocalDate.now().dayOfMonth}")
 
   override fun copyTo(
     component: String,
@@ -100,7 +100,7 @@ class CalendarIconEntry(override val name: String) : BasicIconEntry() {
     copyRes: (String, String) -> Unit,
   ) {
     addAppfilter("<calendar component=\"${component}\" prefix=\"${newName}_\"/>")
-    (1..31).mapNotNull { copyRes("$name${it}", "${newName}_$it") }
+    for (day in 1..31) copyRes("$name$day", "${newName}_$day")
   }
 
   override fun toByteArray(): ByteArray =

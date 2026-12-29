@@ -11,9 +11,8 @@
     <string name="general_rootStatus">Root status</string>
     <string name="general_rootStatus_rooted">Root acquired.</string>
     <string name="general_rootStatus_notRooted">Root is required for share mode, restart launcher etc.</string>
-    <string name="general_mode">Mode</string>
     <string name="general_mode_shareMode">Share mode</string>
-    <string name="general_mode_shareMode_summary">Load from a shared DB at /data/misc/com.\u200Brichardluo.\u200BglobalIconPack. SELinux may block access on some systems.</string>
+    <string name="general_mode_shareMode_summary">Load from a shared DB at %1$s. SELinux may block access on some systems.</string>
     <string name="general_mode_providerMode">Provider mode</string>
     <string name="general_mode_providerMode_summary">This app supplies data to hooked apps and needs to run in the background.</string>
     <string name="general_mode_localMode">Local mode</string>
@@ -54,7 +53,6 @@
     <string name="pixel_noShadow_summary">Remove the shadow generated for system icon mask.</string>
     <string name="pixel_forceLoadClockAndCalendar">Force load clock and calendar icon</string>
     <string name="pixel_clockUseFallbackMask">Clock uses fallback mask</string>
-    <string name="pixel_disableClockSeconds">Disable clock seconds</string>
     <string name="pixel_forceActivityIconForTask">Force load activity icon for task</string>
     <string name="pixel_forceActivityIconForTask_summary">Some apps set a task icon when running. Force load activity icon no matter what.</string>
     <string name="pixel_reloadIconOnThemeChange">Reload icon on theme change</string>
@@ -95,7 +93,6 @@
 
     <string name="merger_basePack_title">Base icon pack</string>
     <string name="merger_replaceIcons_title">Replace icons</string>
-    <string name="merger_chooseIcon_title">Choose a new icon</string>
     <string name="merger_newPack_title">New pack info</string>
     <string name="merger_newPack_Name">New pack name</string>
     <string name="merger_newPack_Package">New pack package</string>
@@ -116,4 +113,32 @@
     <string name="autoFill">Auto fill</string>
     <string name="autoFill_summary">Auto fill missing icons from other icon packs.</string>
     <string name="autoFill_add">Add pack</string>
+    <string name="provider_running">Providing icons to hooked apps</string>
+    <string name="provider_channel">Icon pack provider</string>
+    <string name="invalid_launcher">Invalid launcher package name.</string>
+    <string name="invalid_data_dir">Unable to resolve the user data directory.</string>
+    <string name="unavailable_packs">Skipped unavailable icon packs: %1$s</string>
+    <string name="invalid_shape">Invalid shape path.</string>
+    <string name="invalid_range">Enter a number in the range %1$s.</string>
+    <string name="export_failed">Unable to open the export file.</string>
+    <string name="import_failed">Unable to open the import file.</string>
+    <string name="navigate_back">Back</string>
+    <string name="reorder_pack">Reorder icon packs</string>
+    <string name="choose_pack_icon">Choose the new pack icon</string>
+    <string name="shape_original">Original</string>
+    <string name="shape_circle">Circle</string>
+    <string name="shape_rectangle">Rectangle</string>
+    <string name="shape_rounded">Round rect</string>
+    <string name="shape_ellipse">Superellipse</string>
+    <string name="shape_drop">Teardrops</string>
+    <string name="clear_text">Clear</string>
+    <string name="filter_pack">By pack</string>
+    <string name="expand_sheet">Expand</string>
+    <string name="import_export">Import/Export</string>
+    <string name="unavailable_pack">Icon pack unavailable: %1$s</string>
+    <string name="migration_restrict_error">The private database is active, but the old copy could not be restricted.</string>
+    <string name="merged_pack">Merged Icon Pack</string>
+    <string name="preparing_pack">Preparing</string>
+    <string name="building_pack">Building</string>
+    <string name="fallback_pack">Fallback icons</string>
 </resources>

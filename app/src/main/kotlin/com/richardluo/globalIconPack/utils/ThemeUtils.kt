@@ -27,6 +27,8 @@ class ThemeColorMonitor internal constructor(private val readAssetsSeq: () -> In
   private val updating = AtomicBoolean(false)
   private val refreshRequests = ConcurrentLinkedQueue<() -> Unit>()
 
+  fun forceRefresh(doUpdate: () -> Unit) = update({}, doUpdate)
+
   fun update(doUpdate: () -> Unit) = update(null, doUpdate)
 
   internal fun update(onRefreshed: (() -> Unit)?, doUpdate: () -> Unit) {
@@ -38,12 +40,18 @@ class ThemeColorMonitor internal constructor(private val readAssetsSeq: () -> In
         val completions = buildList {
           while (true) add(refreshRequests.poll() ?: break)
         }
-        val observedSeq = readAssetsSeq()
-        if (completions.isNotEmpty() || assetsSeq != observedSeq) {
-          doUpdate()
-          assetsSeq = observedSeq
-          completions.forEach { it() }
+        try {
+          val observedSeq = readAssetsSeq()
+          if (completions.isNotEmpty() || assetsSeq != observedSeq) {
+            doUpdate()
+            assetsSeq = observedSeq
+          }
+        } catch (error: Throwable) {
+          // Retry only on the next request; never spin on a failing resource loader.
+          refreshRequests.addAll(completions)
+          throw error
         }
+        completions.forEach { it() }
       } finally {
         updating.set(false)
       }

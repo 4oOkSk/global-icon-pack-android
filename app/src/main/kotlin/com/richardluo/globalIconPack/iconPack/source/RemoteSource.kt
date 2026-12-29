@@ -4,23 +4,18 @@ import android.app.Application
 import android.content.ComponentName
 import android.content.ContentProviderClient
 import android.database.Cursor
-import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.DeadObjectException
-import android.os.Looper
 import android.os.RemoteException
 import android.os.SystemClock
 import com.richardluo.globalIconPack.iconPack.IconPackProvider
 import com.richardluo.globalIconPack.iconPack.MAX_ICON_QUERY_KEYS
 import com.richardluo.globalIconPack.iconPack.model.FallbackSettings
-import com.richardluo.globalIconPack.iconPack.model.IconEntry
 import com.richardluo.globalIconPack.iconPack.model.IconPackConfig
-import com.richardluo.globalIconPack.iconPack.model.ResourceOwner
 import com.richardluo.globalIconPack.iconPack.model.defaultIconPackConfig
 import com.richardluo.globalIconPack.utils.Logger.logE
 import com.richardluo.globalIconPack.utils.call
 import com.richardluo.globalIconPack.utils.classOf
-import com.richardluo.globalIconPack.utils.isInBinderCall
 import com.richardluo.globalIconPack.utils.method
 import com.richardluo.globalIconPack.utils.retryLazy
 import io.github.libxposed.api.XposedInterface
@@ -30,26 +25,24 @@ private val getSystemPropertyM by retryLazy {
   classOf("android.os.SystemProperties")?.method("get", String::class.java)
 }
 
-@Volatile private var bootCompleted = false
-
-class BootNotCompleted : Exception("Boot is not completed. The remote service isn't ready.")
+internal fun isBootCompleted() = getSystemPropertyM?.call<String?>(null, "sys.boot_completed") == "1"
 
 private class ProviderNotReady : Exception("The icon pack provider is temporarily unavailable")
 
 private const val RECONNECT_DELAY_MILLIS = 250L
 private const val ICON_QUERY_BYTES = 128 * 1024
 
-class RemoteSource(
+internal class RemoteSource(
   context: Application,
   xposed: XposedInterface,
   pack: String,
   config: IconPackConfig = defaultIconPackConfig,
-) : Source, ResourceOwner(context, pack) {
+) : CachedResourceSource(context, pack) {
   private val iconPackAsFallback = config.iconPackAsFallback.toString()
   private val prefetchExecutor = Executors.newSingleThreadExecutor { task ->
     Thread(task, "GIP-RemoteIcons").apply { isDaemon = true }
   }
-  private val lookups = LookupCache(
+  override val lookups = LookupCache(
     executor = prefetchExecutor,
     fetch = ::fetchIcons,
     onFailure = { if (it !is ProviderNotReady) logE(it) },
@@ -60,11 +53,6 @@ class RemoteSource(
   )
 
   init {
-    if (!bootCompleted) {
-      if (getSystemPropertyM?.call<String?>(null, "sys.boot_completed") != "1")
-        throw BootNotCompleted()
-      bootCompleted = true
-    }
     val settings = query(IconPackProvider.FALLBACK, arrayOf(pack)) { cursor ->
       cursor.use {
         when (it.count) {
@@ -81,12 +69,6 @@ class RemoteSource(
       configureFallback(config, settings)
     }
   }
-
-  override fun updateResources() = refreshAfterConfiguration {}
-
-  override fun getResourceGeneration() = resourceGeneration()
-
-  private fun mustDeferQuery() = isInBinderCall() || Looper.myLooper() == Looper.getMainLooper()
 
   private fun fetchIcons(keys: List<ComponentName>) = query(
     IconPackProvider.ICON,
@@ -118,30 +100,6 @@ class RemoteSource(
         throw error
       }
     }
-
-  override fun lookupId(cn: ComponentName) = lookupIds(listOf(cn)).single()
-
-  override fun lookupIds(cnList: List<ComponentName>) = lookups.lookup(cnList, mustDeferQuery())
-
-  override fun getId(cn: ComponentName) = lookupId(cn).id
-
-  override fun getId(cnList: List<ComponentName>) = lookupIds(cnList).map { it.id }
-
-  override fun getIconEntry(id: Int): IconEntry? = lookups.entry(id)
-
-  context(xposed: XposedInterface)
-  override fun getIconNotAdaptive(entry: IconEntry, iconDpi: Int) = getIconForEntry(entry, iconDpi)
-
-  context(xposed: XposedInterface)
-  override fun getIcon(name: String, iconDpi: Int) = getIconByName(name, iconDpi)
-
-  context(xposed: XposedInterface)
-  override fun genIconFrom(baseIcon: Drawable) =
-    withFallback { res, fallback -> genIconFrom(res, baseIcon, fallback) }
-
-  context(xposed: XposedInterface)
-  override fun maskIconFrom(baseIcon: Drawable) =
-    withFallback { res, fallback -> maskIconFrom(res, baseIcon, fallback?.iconMasks) }
 
   private companion object {
     val connectionLock = Any()

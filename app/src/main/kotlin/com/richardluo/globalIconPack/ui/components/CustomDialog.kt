@@ -135,7 +135,7 @@ fun DialogButtonRow(buttons: Array<DialogButton> = emptyArray()) {
     horizontalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     val buttonList = buttons.asList()
-    val splitIndex = buttonList.size - 2
+    val splitIndex = (buttonList.size - 2).coerceAtLeast(0)
     buttonList.subList(0, splitIndex).forEach { DialogButton(it) }
     Spacer(modifier = Modifier.weight(1f))
     buttonList.subList(splitIndex, buttonList.size).forEach { DialogButton(it) }

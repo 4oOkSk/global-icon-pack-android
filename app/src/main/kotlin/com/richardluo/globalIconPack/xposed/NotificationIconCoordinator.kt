@@ -136,9 +136,8 @@ internal class NotificationIconCoordinator<T : Any, V : Any>(
             }
             LoadResult.NotFound -> {
               misses.putBounded(key, nowMillis() + 30_000)
-              bindings { _, binding ->
+              for (binding in bound.values) {
                 if (binding.request == key.request) binding.deferred = false
-                false
               }
             }
             LoadResult.Deferred -> {
@@ -189,8 +188,11 @@ internal class NotificationIconCoordinator<T : Any, V : Any>(
     dispatch(refresh)
   }
 
-  private fun bindings(select: (T, Binding<T>) -> Boolean) = bound.mapNotNull { (target, binding) ->
-    if (select(target, binding)) WeakReference(target) to binding else null
+  private inline fun bindings(select: (T, Binding<T>) -> Boolean): List<Pair<WeakReference<T>, Binding<T>>> {
+    if (bound.isEmpty()) return emptyList()
+    return bound.mapNotNull { (target, binding) ->
+      if (select(target, binding)) WeakReference(target) to binding else null
+    }
   }
 
   private fun dispatch(refresh: List<Pair<WeakReference<T>, Binding<T>>>) {

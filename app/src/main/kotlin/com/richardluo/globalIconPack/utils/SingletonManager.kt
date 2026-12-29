@@ -1,7 +1,6 @@
 package com.richardluo.globalIconPack.utils
 
 import java.lang.ref.SoftReference
-import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 object SingletonManager {
@@ -24,10 +23,4 @@ object SingletonManager {
   inline fun <reified T> get(
     noinline create: () -> T = { T::class.java.getConstructor().newInstance() }
   ) = get(T::class.java, create)
-}
-
-class Weak<T, Arg>(private val create: (args: Arg) -> T) {
-  private var ref: WeakReference<T>? = null
-
-  fun get(args: Arg) = ref?.get() ?: create(args).also { ref = WeakReference<T>(it) }
 }

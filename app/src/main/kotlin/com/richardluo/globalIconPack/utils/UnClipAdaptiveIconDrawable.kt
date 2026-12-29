@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
@@ -24,19 +23,9 @@ open class UnClipAdaptiveIconDrawable(
   protected val state: CState? = createCSS(background, foreground)?.let { CState(it) },
 ) : AdaptiveIconDrawable(background, foreground) {
 
-  override fun draw(canvas: Canvas) {
-    draw(
-      canvas,
-      Path().apply {
-        addRect(
-          RectF(0f, 0f, bounds.width().toFloat(), bounds.height().toFloat()),
-          Path.Direction.CW,
-        )
-      },
-    )
-  }
+  override fun draw(canvas: Canvas) = draw(canvas, null)
 
-  protected fun draw(canvas: Canvas, path: Path) {
+  private fun draw(canvas: Canvas, path: Path?) {
     if (bounds.isEmpty) return
     val mPaint = mPaintF?.getAs<Paint>(this) ?: return super.draw(canvas)
     val mLayersShaderF = mLayersShaderF ?: return super.draw(canvas)
@@ -57,7 +46,8 @@ open class UnClipAdaptiveIconDrawable(
     val saved = canvas.save()
     try {
       canvas.translate(bounds.left.toFloat(), bounds.top.toFloat())
-      canvas.drawPath(path, mPaint)
+      if (path == null) canvas.drawRect(0f, 0f, bounds.width().toFloat(), bounds.height().toFloat(), mPaint)
+      else canvas.drawPath(path, mPaint)
     } finally {
       canvas.restoreToCount(saved)
     }
@@ -70,13 +60,6 @@ open class UnClipAdaptiveIconDrawable(
   }
 
   protected fun getMask() = mMaskScaleOnly?.getAs<Path?>(this)
-
-  protected fun getFullBoundsPath() = Path().apply { addRect(getFullBounds(), Path.Direction.CW) }
-
-  protected fun getFullBounds() =
-    RectF(bounds).apply {
-      inset(-bounds.width() * getExtraInsetFraction(), -bounds.height() * getExtraInsetFraction())
-    }
 
   override fun getConstantState() = state
 

@@ -6,7 +6,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.serialization.saved
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.SavedStateHandleSaveableApi
 import androidx.lifecycle.viewmodel.compose.saveable
@@ -40,7 +39,7 @@ class IconChooserVM(savedStateHandle: SavedStateHandle) : ViewModel() {
   var compInfo by savedStateHandle.saveable { mutableStateOf<CompInfo?>(null) }
     private set
 
-  private var suggestHint by savedStateHandle.saved { "" }
+  private var suggestHint by savedStateHandle.saveable { mutableStateOf("") }
 
   val icons = snapshotFlow {
     iconPack
@@ -54,20 +53,20 @@ class IconChooserVM(savedStateHandle: SavedStateHandle) : ViewModel() {
     .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
   val suggestIcons =
-    combineTransform(icons, snapshotFlow { compInfo }) { icons, iconInfo ->
+    combineTransform(icons, snapshotFlow { compInfo to suggestHint }) { icons, (iconInfo, hint) ->
         emit(null)
         icons ?: return@combineTransform
         iconInfo ?: return@combineTransform
 
         val keyword =
-          suggestHint.takeIf { it.isNotEmpty() }?.substringBeforeLast("_")
+          hint.takeIf { it.isNotEmpty() }?.substringBeforeLast("_")
             ?: iconInfo.componentName.packageName.let {
               it.substringAfterLast(".").takeIf { it.length > 3 } ?: it
             }
 
         emit(
           sequence {
-              yield(OriginalIcon())
+              yield(OriginalIcon)
               yieldAll(
                 icons.asSequence().filter { it.entry.name.contains(keyword, ignoreCase = true) }
               )
@@ -113,11 +112,11 @@ class IconChooserVM(savedStateHandle: SavedStateHandle) : ViewModel() {
     val name = icon.entry.name
 
     // Detect if it is in icon pack, 15 is just a random number
-    if (iconPack.getIcon("${name}_15") != null)
+    if (iconPack.getDrawableId("${name}_15") != 0)
       return VariantPackIcon(icon.pack, CalendarIconEntry("${name}_"))
 
     val calendarPrefix = name.removeSuffix(name.takeLastWhile { it.isDigit() })
-    if (iconPack.getIcon("${calendarPrefix}15") != null)
+    if (iconPack.getDrawableId("${calendarPrefix}15") != 0)
       return VariantPackIcon(icon.pack, CalendarIconEntry(calendarPrefix))
 
     throw NotCalendarEntryException()

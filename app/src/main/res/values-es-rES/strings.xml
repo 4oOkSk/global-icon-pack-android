@@ -5,9 +5,8 @@
     <string name="info_iconPackApplied">El paquete de iconos ha sido aplicado. Haga clic en \"Reiniciar XXX\" manualmente.</string>
     <string name="setup_chooseMode">Elige un modo</string>
     <string name="general_settings">General</string>
-    <string name="general_mode">Modo</string>
     <string name="general_mode_shareMode">Modo compartido</string>
-    <string name="general_mode_shareMode_summary">Cargar desde una base de datos compartida en /data/misc/com.\u200Brichardluo.\u200BglobalIconPack. SELinux puede bloquear el acceso en algunos sistemas.</string>
+    <string name="general_mode_shareMode_summary">Cargar desde una base de datos compartida en %1$s. SELinux puede bloquear el acceso en algunos sistemas.</string>
     <string name="general_mode_providerMode">Modo proveedor</string>
     <string name="general_mode_providerMode_summary">Esta aplicación proporciona datos a aplicaciones conectadas y necesita ejecutarse en segundo plano.</string>
     <string name="general_mode_localMode">Modo local</string>
@@ -45,7 +44,6 @@
     <string name="pixel_noShadow_summary">Elimina la sombra generada para la máscara de iconos del sistema.</string>
     <string name="pixel_forceLoadClockAndCalendar">Forzar la carga de los iconos de reloj y calendario</string>
     <string name="pixel_clockUseFallbackMask">El reloj usa máscara de respaldo</string>
-    <string name="pixel_disableClockSeconds">Desactivar segundos del reloj</string>
     <string name="pixel_forceActivityIconForTask">Forzar el icono de la actividad para las tareas de carga</string>
     <string name="pixel_forceActivityIconForTask_summary">Algunas aplicaciones establecen un icono de tarea al ejecutarse. Forzar el icono de actividad de carga independientemente de otras configuraciones.</string>
     <string name="mainMenu_restartSystemUI">Reinicia la UI del sistema</string>
@@ -78,7 +76,6 @@
     <string name="iconVariant_info_imported">El paquete de iconos ha sido importado.</string>
     <string name="merger_basePack_title">Paquete de iconos base</string>
     <string name="merger_replaceIcons_title">Reemplazar iconos</string>
-    <string name="merger_chooseIcon_title">Elegir un nuevo icono</string>
     <string name="merger_newPack_title">Información del nuevo pack</string>
     <string name="merger_newPack_Name">Nombre del nuevo paquete</string>
     <string name="merger_newPack_Package">Nuevo paquete</string>

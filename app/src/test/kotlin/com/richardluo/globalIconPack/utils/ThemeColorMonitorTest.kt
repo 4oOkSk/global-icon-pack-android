@@ -1,15 +1,31 @@
 package com.richardluo.globalIconPack.utils
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
-import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class ThemeColorMonitorTest {
+  @Test fun forceAndFailureKeepCallbacksUntilTheNextSuccessfulPublication() {
+    val monitor = ThemeColorMonitor { null }
+    var rebuilds = 0
+    var callbacks = 0
+    monitor.forceRefresh { rebuilds++ }
+    assertThrows(IllegalStateException::class.java) {
+      monitor.update({ callbacks++ }) { rebuilds++; error("unavailable") }
+    }
+    assertEquals(0, callbacks)
+    assertEquals(2, rebuilds)
+    monitor.update { rebuilds++ }
+    monitor.update { error("must not repeat") }
+    assertEquals(3, rebuilds)
+    assertEquals(1, callbacks)
+  }
+
   @Test fun fallbackLoadingCanReenterResourceUpdate() {
     var sequence = 1
     val monitor = ThemeColorMonitor { sequence }

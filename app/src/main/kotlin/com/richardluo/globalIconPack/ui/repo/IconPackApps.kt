@@ -5,14 +5,11 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import com.richardluo.globalIconPack.MyApplication
-import com.richardluo.globalIconPack.ui.isAndroidPackageName
 import com.richardluo.globalIconPack.utils.Logger
-import kotlinx.coroutines.DelicateCoroutinesApi
+import com.richardluo.globalIconPack.utils.isAndroidPackageName
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.shareIn
@@ -28,7 +25,6 @@ object IconPackApps {
     "org.adw.launcher.THEMES",
   )
 
-  @OptIn(DelicateCoroutinesApi::class)
   val flow =
     flow {
         val pm = MyApplication.context.packageManager
@@ -61,7 +57,7 @@ object IconPackApps {
       }
       .flowOn(Dispatchers.IO)
       .shareIn(
-        GlobalScope,
+        MyApplication.applicationScope,
         started =
           SharingStarted.WhileSubscribed(
             stopTimeoutMillis = 60 * 1000,
@@ -69,8 +65,6 @@ object IconPackApps {
           ),
         replay = 1,
       )
-
-  suspend fun get() = flow.first()
 
   suspend fun isInstalledIconPack(pkg: String) = withContext(Dispatchers.IO) {
     if (!isAndroidPackageName(pkg)) return@withContext false

@@ -20,7 +20,6 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
--keep class com.richardluo.globalIconPack.xposed.XposedMain
 -keep class com.richardluo.globalIconPack.xposed.XposedMain {
     public <init>();
 }

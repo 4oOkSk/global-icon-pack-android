@@ -3,7 +3,6 @@ package com.richardluo.globalIconPack.iconPack.source
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 internal data class LookupMapping<K, V>(val key: K, val value: V)
 
@@ -18,7 +17,8 @@ internal class LookupCache<K : Any, V : Any>(
   private val batchBudget: Int = Int.MAX_VALUE,
   private val keyCost: (K) -> Int = { 1 },
 ) {
-  private val positive = ConcurrentHashMap<K, Int>()
+  // Publish one immutable result per entry. Aliases and repeated hits share it.
+  private val positive = ConcurrentHashMap<K, LookupResult>()
   private val negative = ConcurrentHashMap.newKeySet<K>()
   private val negativeOrder = LinkedHashSet<K>()
   private val entries = ConcurrentHashMap<Int, V>()
@@ -26,52 +26,75 @@ internal class LookupCache<K : Any, V : Any>(
   private var nextId = 0
 
   // Bounded by pendingCapacity, with at most one drain waiting in the executor.
-  private val pending = AtomicReference<Set<K>>(emptySet())
+  private val pendingLock = Any()
+  private var pending = LinkedHashSet<K>()
   private val scheduled = AtomicBoolean(false)
 
   fun entry(id: Int): V? = entries[id]
 
   private fun cached(key: K): LookupResult? =
-    positive[key]?.let(LookupResult::found)
-      ?: if (key in negative) LookupResult.NotFound else null
+    positive[key] ?: if (key in negative) LookupResult.NotFound else null
 
-  fun lookup(keys: List<K>, defer: Boolean): List<LookupResult> {
-    val results = keys.map(::cached)
-    val misses = keys.indices.mapNotNull { if (results[it] == null) keys[it] else null }
-    if (misses.isEmpty()) return results.filterNotNull()
+  fun lookupOne(key: K, defer: Boolean): LookupResult {
+    cached(key)?.let { return it }
     if (defer) {
-      enqueue(misses)
-      return results.map { it ?: LookupResult.Deferred }
+      synchronized(pendingLock) { offer(key) }
+      schedule()
+      return LookupResult.Deferred
     }
-    val resolved = mutableMapOf<K, LookupResult>()
-    load(misses) { key, result -> resolved[key] = result }
-    return results.mapIndexed { index, result ->
-      val key = keys[index]
-      result ?: resolved[key] ?: cached(key) ?: LookupResult.Deferred
+    if (keyCost(key) > batchBudget) return LookupResult.Deferred
+    return try {
+      val row = fetch(listOf(key)) ?: return LookupResult.Deferred
+      require(row.size == 1)
+      synchronized(publicationLock) { publish(key, row[0]) }
+    } catch (error: Exception) {
+      onFailure(error)
+      LookupResult.Deferred
     }
   }
 
-  private fun enqueue(keys: List<K>) {
-    while (true) {
-      val previous = pending.get()
-      if (previous.size == pendingCapacity) break
-      val next = LinkedHashSet(previous)
-      for (key in keys) {
-        if (keyCost(key) <= batchBudget) next.add(key)
-        if (next.size == pendingCapacity) break
+  fun lookup(keys: List<K>, defer: Boolean): List<LookupResult> {
+    val results = ArrayList<LookupResult>(keys.size)
+    var misses: LinkedHashSet<K>? = null
+    for (key in keys) {
+      val hit = cached(key)
+      if (hit == null) {
+        if (misses == null) misses = LinkedHashSet()
+        misses.add(key)
       }
-      if (next.size == previous.size) break
-      if (pending.compareAndSet(previous, next)) break
+      results.add(hit ?: LookupResult.Deferred)
     }
-    schedule()
+    if (misses == null) return results
+    if (defer) {
+      synchronized(pendingLock) {
+        for (key in misses) {
+          if (pending.size == pendingCapacity) break
+          offer(key)
+        }
+      }
+      schedule()
+    } else {
+      val resolved = mutableMapOf<K, LookupResult>()
+      load(misses) { key, result -> resolved[key] = result }
+      for (i in results.indices) if (results[i] === LookupResult.Deferred) {
+        results[i] = resolved[keys[i]] ?: cached(keys[i]) ?: LookupResult.Deferred
+      }
+    }
+    return results
+  }
+
+  private fun offer(key: K) {
+    if (pending.size < pendingCapacity && keyCost(key) <= batchBudget) pending.add(key)
   }
 
   private fun schedule() {
-    if (pending.get().isEmpty() || !scheduled.compareAndSet(false, true)) return
+    if (scheduled.get() || synchronized(pendingLock) { pending.isEmpty() } ||
+      !scheduled.compareAndSet(false, true)) return
     try {
       executor.execute {
         try {
-          load(pending.getAndSet(emptySet()))
+          val batch = synchronized(pendingLock) { pending.also { pending = LinkedHashSet() } }
+          load(batch)
         } finally {
           scheduled.set(false)
           schedule()
@@ -83,7 +106,7 @@ internal class LookupCache<K : Any, V : Any>(
     }
   }
 
-  private fun load(keys: Collection<K>, onResult: (K, LookupResult) -> Unit = { _, _ -> }) {
+  private fun load(keys: Set<K>, onResult: (K, LookupResult) -> Unit = { _, _ -> }) {
     // Query and decode the cursor before acquiring the publication lock.
     try {
       for (batch in batches(keys)) {
@@ -98,10 +121,10 @@ internal class LookupCache<K : Any, V : Any>(
     }
   }
 
-  private fun batches(keys: Collection<K>) = sequence {
+  private fun batches(keys: Set<K>) = sequence {
     var batch = mutableListOf<K>()
     var remaining = batchBudget
-    for (key in keys.toSet()) {
+    for (key in keys) {
       if (cached(key) != null) continue
       val cost = keyCost(key)
       if (cost > batchBudget) continue
@@ -117,16 +140,21 @@ internal class LookupCache<K : Any, V : Any>(
   }
 
   private fun publish(key: K, row: LookupMapping<K, V>?): LookupResult {
-    positive[key]?.let { return LookupResult.found(it) }
+    positive[key]?.let { return it }
     if (row != null) {
-      val id = positive[row.key] ?: (nextId++).also {
-        entries[it] = row.value
+      val result = positive[row.key] ?: run {
+        val id = nextId++
+        entries[id] = row.value
+        LookupResult.found(id)
+      }.also {
         positive[row.key] = it
         forgetMiss(row.key)
       }
-      positive[key] = id
-      forgetMiss(key)
-      return LookupResult.found(id)
+      if (key != row.key) {
+        positive[key] = result
+        forgetMiss(key)
+      }
+      return result
     } else if (negativeCapacity > 0 && negativeOrder.add(key)) {
       if (negativeOrder.size > negativeCapacity) forgetMiss(negativeOrder.first())
       negative.add(key)

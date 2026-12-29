@@ -4,20 +4,28 @@ on:
   push:
     branches: [ "master", "connecat/android17-notification-icons" ]
     paths:
-      - "**.kt"
-      - "**.xml"
-      - "**.kts"
-      - "gradle/libs.versions.toml"
+      - "app/src/**"
+      - "gradle/**"
+      - "gradlew"
+      - "gradlew.bat"
+      - "gradle.properties"
+      - "*.gradle.kts"
+      - "app/*.gradle.kts"
+      - "metadata/**"
       - "version.properties"
       - "app/proguard-rules.pro"
       - ".github/workflows/debug.yml"
   pull_request:
     branches: [ "master", "connecat/android17-notification-icons" ]
     paths:
-      - "**.kt"
-      - "**.xml"
-      - "**.kts"
-      - "gradle/libs.versions.toml"
+      - "app/src/**"
+      - "gradle/**"
+      - "gradlew"
+      - "gradlew.bat"
+      - "gradle.properties"
+      - "*.gradle.kts"
+      - "app/*.gradle.kts"
+      - "metadata/**"
       - "version.properties"
       - "app/proguard-rules.pro"
       - ".github/workflows/debug.yml"
@@ -40,6 +48,9 @@ jobs:
       - uses: ashutoshgngwr/validate-fastlane-supply-metadata@v2
         with:
           fastlaneDir: ./metadata
+
+      - name: Check merger script syntax
+        run: bash -n app/src/main/res/raw/create_icon_pack.sh
 
       - name: Build with Gradle
         run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest :app:lintDebugApp :app:assembleDebugApp
@@ -66,6 +77,18 @@ jobs:
             echo "::error::Expected com.richardluo.globalIconPack.fork, found $package_name"
             exit 1
           fi
+
+          shortcuts=$("$aapt2" dump xmltree --file res/xml/shortcuts.xml "${apks[0]}")
+          targets=$(grep 'android:targetPackage' <<< "$shortcuts")
+          [[ $(wc -l <<< "$targets") -eq 2 ]] || { echo "::error::Expected both shortcuts"; exit 1; }
+          while IFS= read -r target; do
+            [[ $target == *"=\"$package_name\""* ]] || { echo "::error::Invalid shortcut package"; exit 1; }
+          done <<< "$targets"
+          for descriptor in module.prop java_init.list scope.list; do
+            expected="app/src/main/resources/META-INF/xposed/$descriptor"
+            test -s "$expected"
+            unzip -p "${apks[0]}" "META-INF/xposed/$descriptor" | cmp - "$expected"
+          done
 
       - name: Upload a Build Artifact
         uses: actions/upload-artifact@v6

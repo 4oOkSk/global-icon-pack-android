@@ -2,7 +2,6 @@ package com.richardluo.globalIconPack
 
 import android.content.SharedPreferences
 import android.graphics.Color
-import me.zhanghai.compose.preference.Preferences
 
 data class PrefEntry<out V>(val key: String, val def: V)
 
@@ -36,7 +35,6 @@ object Pref {
   val NO_SHADOW = "noShadow" defaultTo false
   val FORCE_LOAD_CLOCK_AND_CALENDAR = "forceLoadClockAndCalendar" defaultTo true
   val CLOCK_USE_FALLBACK_MASK = "clockUseFallbackMask" defaultTo false
-  val DISABLE_CLOCK_SECONDS = "disableClockSeconds" defaultTo true
   val FORCE_ACTIVITY_ICON_FOR_TASK = "forceActivityIconForTask" defaultTo false
   val RELOAD_ICON_ON_THEME_CHANGE = "reloadIconOnThemeChange" defaultTo false
 }
@@ -52,5 +50,3 @@ fun SharedPreferences.get(pair: PrefEntry<String>) = getString(pair.key, pair.de
 fun SharedPreferences.get(pair: PrefEntry<Boolean>) = getBoolean(pair.key, pair.def)
 
 fun SharedPreferences.get(pair: PrefEntry<Float>) = getFloat(pair.key, pair.def)
-
-fun <T> Preferences.get(pair: PrefEntry<T>) = this[pair.key] ?: pair.def

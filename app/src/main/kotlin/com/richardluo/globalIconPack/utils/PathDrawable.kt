@@ -9,13 +9,6 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.util.Log
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidColorFilter
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.PathParser
 import com.richardluo.globalIconPack.utils.Logger.TAG
 
@@ -29,7 +22,7 @@ class PathDrawable(private val state: CState) : Drawable() {
 
   constructor(
     pathData: String,
-    color: Int,
+    color: Int = android.graphics.Color.BLACK,
     fill: Int = 1,
   ) : this(
     Unit.runCatching { PathParser.createPathFromPathData(pathData) }
@@ -40,12 +33,6 @@ class PathDrawable(private val state: CState) : Drawable() {
     color,
     fill,
   )
-
-  constructor(
-    pathData: String,
-    color: Color = Color.Black,
-    fill: Int = 1,
-  ) : this(pathData, color.toArgb(), fill)
 
   private val paint =
     Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -59,18 +46,15 @@ class PathDrawable(private val state: CState) : Drawable() {
     }
 
   private val pathScaled = Path()
-  private var lastBounds: Rect = Rect()
+  private val matrix = Matrix()
+
+  override fun onBoundsChange(bounds: Rect) {
+    matrix.setScale(bounds.width() / 100f, bounds.height() / 100f)
+    matrix.postTranslate(bounds.left.toFloat(), bounds.top.toFloat())
+    state.path.transform(matrix, pathScaled)
+  }
 
   override fun draw(canvas: Canvas) {
-    val currentBounds = copyBounds()
-    if (lastBounds != currentBounds) {
-      val matrix = Matrix().apply {
-        setScale(currentBounds.width() / 100f, currentBounds.height() / 100f)
-        postTranslate(currentBounds.left.toFloat(), currentBounds.top.toFloat())
-      }
-      state.path.transform(matrix, pathScaled)
-      lastBounds = currentBounds
-    }
     canvas.drawPath(pathScaled, paint)
   }
 
@@ -104,32 +88,5 @@ class PathDrawable(private val state: CState) : Drawable() {
     override fun newDrawable(): Drawable = PathDrawable(this)
 
     override fun getChangingConfigurations(): Int = 0
-  }
-}
-
-class DrawablePainter(private val drawable: Drawable) : Painter() {
-
-  override val intrinsicSize: Size
-    get() = Size(drawable.intrinsicWidth.toFloat(), drawable.intrinsicHeight.toFloat())
-
-  override fun DrawScope.onDraw() {
-    val canvas = drawContext.canvas.nativeCanvas
-    val oldBounds = drawable.copyBounds()
-    drawable.setBounds(0, 0, size.width.toInt(), size.height.toInt())
-    try {
-      drawable.draw(canvas)
-    } finally {
-      drawable.bounds = oldBounds
-    }
-  }
-
-  override fun applyAlpha(alpha: Float): Boolean {
-    drawable.alpha = (alpha * 255).toInt()
-    return true
-  }
-
-  override fun applyColorFilter(colorFilter: androidx.compose.ui.graphics.ColorFilter?): Boolean {
-    drawable.colorFilter = colorFilter?.asAndroidColorFilter()
-    return true
   }
 }

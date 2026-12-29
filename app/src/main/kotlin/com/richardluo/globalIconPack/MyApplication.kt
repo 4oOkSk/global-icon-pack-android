@@ -3,12 +3,17 @@ package com.richardluo.globalIconPack
 import android.annotation.SuppressLint
 import android.app.Application
 import android.os.Build
-import com.richardluo.globalIconPack.ui.repo.XposedServiceRepo
+import com.richardluo.globalIconPack.utils.XposedServiceRepo
 import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 class MyApplication : Application() {
   companion object {
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     @SuppressLint("StaticFieldLeak")
     lateinit var context: Application
       private set

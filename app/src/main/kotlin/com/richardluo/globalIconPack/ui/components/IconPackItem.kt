@@ -3,6 +3,7 @@ package com.richardluo.globalIconPack.ui.components
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.core.graphics.drawable.toBitmap
@@ -11,8 +12,8 @@ import com.richardluo.globalIconPack.ui.repo.IconPackApp
 @Composable
 private fun IconPackIcon(app: IconPackApp) {
   Image(
-    bitmap = app.icon.toBitmap().asImageBitmap(),
-    contentDescription = app.label,
+    bitmap = remember(app.icon) { app.icon.toBitmap().asImageBitmap() },
+    contentDescription = null,
     contentScale = ContentScale.Fit,
   )
 }
