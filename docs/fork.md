@@ -1,6 +1,8 @@
 # Fork maintenance
 
-This fork adds notification icon replacement and Android 17 compatibility to Global Icon Pack.
+## Requirements
+
+Android 8.1+ and LSPosed supporting the modern libxposed API in [module.prop](../app/src/main/resources/META-INF/xposed/module.prop) (minimum 101, target 102).
 
 ## Functional and runtime boundaries
 
@@ -22,6 +24,6 @@ Both release workflows run only on manual dispatch. They use the same [signing a
 ./gradlew :app:assembleRelease
 ```
 
-- `debugApp` is debug-signed and uses application ID `com.richardluo.globalIconPack.fork`, so it can coexist with upstream. Enable one module per target process during testing. Release uses the upstream application ID. For a signed release, set `storeFile`, `storePassword`, `keyAlias`, and `keyPassword` in the ignored `keystore.properties` file. Release CI requires `KEYSTORE` (base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`. An in-place update requires the same signing certificate. Back up settings before switching certificates.
-- Fork versioning (`forkRevision`, optional `forkVersionCode`) is computed in [`app/build.gradle.kts`](../app/build.gradle.kts) from [`version.properties`](../version.properties); without fork properties, upstream versioning applies. Keep `versionCode` monotonically increasing over all published builds and preserve the signing certificate for in-place updates.
+- The debug-signed `debugApp` can coexist with upstream; release keeps the upstream ID. Check [variant paths](../README.md#modes) and enable one module per process. Set `storeFile`, `storePassword`, `keyAlias`, `keyPassword` in ignored `keystore.properties`; CI uses `KEYSTORE` (base64), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`. Keep the same certificate for updates; back up settings before switching.
+- Increase `versionCode` across releases. [Gradle](../app/build.gradle.kts) reads `forkRevision` and optional `forkVersionCode` from [version.properties](../version.properties), otherwise uses upstream versioning.
 - Verify boot stability and notification behavior on a real Android 17 device with compatible LSPosed. Collect logs from System UI, the launcher, and `system_server` while checking notification posting, updates and removal, missing mappings, conversation avatars, headers, AOD, light and dark themes, and provider-mode process death. If System UI or the launcher enters a restart loop, disable the affected scope in LSPosed and collect crash or ANR logs before re-enabling it.

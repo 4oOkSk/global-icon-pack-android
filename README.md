@@ -1,18 +1,14 @@
  <img width="200" height="200" style="display: block; border-radius: 9999px;" src="metadata/en-US/images/icon.png">
 
 # Global Icon Pack
-An Xposed module for applying icon packs globally
+Apply icon packs across launchers, Settings, Recent Apps and compatible System UI surfaces.
 
 This fork is maintained at [4oOkSk/global-icon-pack-android](https://github.com/4oOkSk/global-icon-pack-android),
 on branch `connecat/android17-notification-icons`. Upstream is [RichardLuo0/global-icon-pack-android](https://github.com/RichardLuo0/global-icon-pack-android).
-Build this fork using the [build instructions](docs/fork.md#builds-and-checks).
-Notification icon behavior, Android 17 support and device checks are documented in [docs/fork.md](docs/fork.md).
+See [builds and device checks](docs/fork.md#builds-and-checks) and [notification support](docs/fork.md#functional-and-runtime-boundaries).
 
 ![GitHub Repo stars](https://img.shields.io/github/stars/RichardLuo0/global-icon-pack-android?style=for-the-badge&color=%23FF9800)
 ![IzzyOnDroid](https://img.shields.io/endpoint?url=https://apt.izzysoft.de/fdroid/api/v1/shield/com.richardluo.globalIconPack&style=for-the-badge&color=%234CAF50)
-
-Some launchers support icon packs, however the icons are usually inconsistent across the whole system. For example, the Settings page and the Recent Apps screen may retain the default icons.
-This module is designed to extend the icon packs throughout the entire system.
 
 Upstream APK distribution:
 
@@ -29,40 +25,30 @@ Upstream APK distribution:
 </div>
 
 ## Requirements
-* LSPosed
-* Android 8.1+. Notification icon replacement requires Android 9+ and a compatible System UI. See the [notification icon support and setup](docs/fork.md#functional-and-runtime-boundaries).
-* Some features require AOSP-like OS
+* LSPosed with the modern libxposed API declared in [module.prop](app/src/main/resources/META-INF/xposed/module.prop).
+* Android 8.1+; notification icons require Android 9+ and compatible System UI. Some features require an AOSP-like OS.
 
 ## Installation
-1. Install the APK built from this fork. Package IDs and signing requirements are described in the [build instructions](docs/fork.md#builds-and-checks).
-2. Select apps in lsposed. It should work for most apps/launchers, depending on the api they use.
-3. Grant root permission.
-4. Open Global Icon Pack, choose an icon pack.
-5. If you are using a launcher other than pixel launcher, change the launcher package name on the third page.
-6. Open the three dot menu, click each of `Restart xxx`.
+1. Install this fork, select target apps in LSPosed, grant root and choose an icon pack.
+2. For other Launcher3 launchers, enter the package name in Pixel settings.
+3. Use the overflow menu for affected processes only: `Restart SystemUI`, `Clear DB & Restart Pixel Launcher` or `Restart Others`. **The Pixel Launcher action deletes its icon cache database `app_icons.db` before restart.**
 
 ## Notes
 ### Modes
-* Use share mode whenever possible. The provider mode serves as a fallback if share mode doesn't work. Local mode is only reserved for testing and you can't use icon variants with this mode (However it maybe faster if there are only a few icon records).
-* Share mode defaults to `/data/misc/<application-id>/iconPack.db` and prefers a saved valid database path within that application ID's directory when customized. The release application ID is `com.richardluo.globalIconPack`; `debugApp` uses `com.richardluo.globalIconPack.fork`. Before troubleshooting or cleaning up after uninstalling a build, confirm the active path for that variant and remove only the database belonging to that application ID.
-* Sometimes system update may reset the permissions of share mode database. It is recommended that you deselect apps in LSPosed, after the update, select them again, and open GIP at least once (to setup the permissions), then click each of `Restart xxx`.
-* System update may also break the splash screen. The icons on it may be so large that they appear to be clipped. Go to lsposed, locate System UI, long press it and select reoptimize, then restart System UI. The splash screen should return to normal.
+* Prefer share mode, fall back to provider, or diagnose startup failures in local mode (no variants).
+* Share mode uses a valid saved path under `/data/misc/<application-id>/` or defaults to `iconPack.db` there. Release uses `com.richardluo.globalIconPack`, `debugApp` uses `com.richardluo.globalIconPack.fork`. Clean up only the confirmed variant's database.
 ### Tips
-* You can long press icon in icon chooser bottom sheet to try as calendar icon.
-* In icon variant, the option `Modified` indicates that you have made changes to the icon variants. If enabled, when the icon pack updates, it will only add new icons instead of replacing all icons. Note that this could cause issues if any icon entry is missing in the new version!
-* You can hook system framework to bypass the query package permission check (for the target app to access the icon pack app), access shortcuts in icon variants and access apps from other users in icon variants.
+* Long-press a choice to try it as a calendar icon. `Modified` preserves variants and adds only new icons on updates; check for missing entries.
+* Framework hooks allow package visibility, shortcut variants and cross-user app access. Limit scope to the features you need.
 ### Launcher 3
-* If you are using a different launcher3 based launcher, please input its package name into the launcher package name in pixel settings. If it is not launcher3 based, some functions may not work.
-* Recent screen will use your default launcher unless you use quickswitch, so you will need to select pixel launcher for that to work.
-* Pixel launcher saves its icon database in `/data/data/com.google.android.apps.nexuslauncher/databases/app_icons.db`.
+* Other launcher families may lack features. Recents uses your default launcher unless QuickSwitch overrides it; scope the active recents provider.
 ### For icon pack developers
 * You can create a shortcut record by appending `@` to the end of package name, and shortcut id as classname.
 
 ## Known Issues
-* If share mode fails, confirm the installed build's application ID. Check the database path and access permissions for that ID. See [Modes](#modes).
-* If the launcher is slow to boot or crashes, switch to 'local' mode.
-* If it says "Please ensure the Xposed module has been enabled first" and you have the module enabled already, try to force stop then restart the app.
-* Regardless of the minimum SDK version, you must test compatibility with android versions below 14 by yourself.
+* Failed database migration: confirm the [variant, mode](#modes) and active copy. Stop writers before retrying a busy database. Handle failure to restrict the old copy's permissions separately. Keep both copies until verified.
+* After OS updates, reselect affected LSPosed targets and open GIP to restore permissions. For clipped splash icons, reoptimize System UI in LSPosed. [Restart affected processes](#installation).
+* If activation looks stale, force-stop and reopen GIP. Test compatibility below Android 14 on your device.
 
 ## Help with Localization
 <a href="https://crowdin.com/project/global-icon-pack-android" rel="nofollow"><img style="width:140;height:40px" src="https://badges.crowdin.net/badge/light/crowdin-on-dark.png" srcset="https://badges.crowdin.net/badge/light/crowdin-on-dark.png 1x,https://badges.crowdin.net/badge/light/crowdin-on-dark@2x.png 2x" alt="Crowdin | Agile localization for tech companies" /></a>
